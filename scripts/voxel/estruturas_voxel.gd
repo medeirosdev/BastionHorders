@@ -33,7 +33,7 @@ static func estrutura(tipo: String, faccao: String, cor: Color) -> Dictionary:
 	var pal: Dictionary = PALETAS.get(faccao, PALETAS["humanos"])
 	var tam: Vector2i = Dados.ESTRUTURAS[tipo]["tam"]
 	var v := VoxelBuilder.new(T)
-	v.variacao = 0.08
+	v.variacao = 0.05
 	var w := tam.x * VC
 	var d := tam.y * VC
 	var topo: VoxelBuilder = null
@@ -60,6 +60,9 @@ static func estrutura(tipo: String, faccao: String, cor: Color) -> Dictionary:
 				topo = _torre_topo(tipo, pal, telhado, faccao)
 				altura_topo = h * T
 	_enfeite_faccao(v, faccao, pal, tipo)
+	Acabamento.estrutura(v, pal)
+	if topo:
+		Acabamento.estrutura(topo, pal)
 	return {"base": v, "topo": topo, "altura_topo": altura_topo}
 
 
@@ -89,9 +92,20 @@ static func _ameias(v: VoxelBuilder, x0: int, z0: int, x1: int, z1: int, y: int,
 static func _telhado(v: VoxelBuilder, x0: int, z0: int, x1: int, z1: int, y: int, cor: Color) -> void:
 	var camada := 0
 	while z0 + camada <= z1 - camada:
-		var c := cor.darkened(0.08 * float(camada % 2))
-		v.caixa(Vector3i(x0 - 1, y + camada, z0 + camada - 1), Vector3i(x1 + 1, y + camada, z0 + camada - 1), c)
-		v.caixa(Vector3i(x0 - 1, y + camada, z1 - camada + 1), Vector3i(x1 + 1, y + camada, z1 - camada + 1), c)
+		# telhas desencontradas (fiada sim, fiada não), beiral mais escuro e
+		# um ou outro pedaço de musgo
+		for x in range(x0 - 1, x1 + 2):
+			var c := cor.darkened(0.07 * float(camada % 2) + 0.05 * float((x + camada) % 2))
+			if camada == 0:
+				c = cor.darkened(0.2)
+			for z in [z0 + camada - 1, z1 - camada + 1]:
+				var cz := c
+				var h := VoxelBuilder.aleatorio(Vector3i(x, y + camada, z), 17)
+				if h > 0.965 and camada > 0:
+					cz = c.lerp(Color("#6a7a4a"), 0.22)
+				elif h < 0.05:
+					cz = c.lightened(0.12)
+				v.por(Vector3i(x, y + camada, z), cz)
 		camada += 1
 	v.caixa(Vector3i(x0 - 1, y + camada, (z0 + z1) / 2), Vector3i(x1 + 1, y + camada, (z0 + z1 + 1) / 2), cor.lightened(0.1))
 	# oitões (as pontas triangulares) cheias
@@ -117,8 +131,26 @@ static func _bandeira(v: VoxelBuilder, x: int, y: int, z: int, cor: Color, mastr
 
 
 static func _porta(v: VoxelBuilder, x: int, z: int, larg: int, alt: int, pal: Dictionary) -> void:
-	v.caixa(Vector3i(x, 1, z), Vector3i(x + larg - 1, alt, z), pal["madeira"].darkened(0.3))
+	var madeira: Color = pal["madeira"]
+	# tábuas em pé, uma clara outra escura, com travessa no meio
+	for i in larg:
+		var tabua := madeira.darkened(0.26 + 0.1 * float(i % 2))
+		v.caixa(Vector3i(x + i, 1, z), Vector3i(x + i, alt, z), tabua)
+	if alt >= 3:
+		v.caixa(Vector3i(x, (alt + 1) / 2, z), Vector3i(x + larg - 1, (alt + 1) / 2, z), madeira.darkened(0.45))
 	v.caixa(Vector3i(x - 1, alt + 1, z), Vector3i(x + larg, alt + 1, z), pal["pedra"])
+	# moldura de pedra dos lados (onde houver parede)
+	for y in range(1, alt + 1):
+		for xx in [x - 1, x + larg]:
+			if v.tem(Vector3i(xx, y, z)):
+				v.pintar(Vector3i(xx, y, z), (pal["pedra"] as Color).lightened(0.08 if y % 2 == 0 else 0.0))
+	# lado de fora: maçaneta de metal e degrau de pedra
+	var fora := 1 if not v.tem(Vector3i(x, 1, z + 1)) else (-1 if not v.tem(Vector3i(x, 1, z - 1)) else 0)
+	if fora != 0:
+		v.por(Vector3i(x + larg - 1, maxi(1, alt / 2), z + fora), pal["detalhe"], 0.0, 0.35)
+		for i in larg:
+			var degrau := Vector3i(x + i, 0, z + fora)
+			v.por(degrau, (pal["pedra"] as Color).lightened(0.12))
 
 
 static func _janela(v: VoxelBuilder, p: Vector3i, pal: Dictionary, acesa := true) -> void:
@@ -126,6 +158,24 @@ static func _janela(v: VoxelBuilder, p: Vector3i, pal: Dictionary, acesa := true
 		v.por(p, pal["brilho"], 1.2)
 	else:
 		v.por(p, pal["janela"])
+	# para que lado a janela abre (o vizinho vazio é a rua)
+	var fora := Vector3i.ZERO
+	for d: Vector3i in [Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(1, 0, 0), Vector3i(-1, 0, 0)]:
+		if not v.tem(p + d):
+			fora = d
+			break
+	if fora == Vector3i.ZERO:
+		return
+	var lado := Vector3i(fora.z, 0, fora.x)  # perpendicular, no plano da parede
+	var madeira: Color = pal["madeira"]
+	# peitoril saliente, verga de madeira e venezianas dos dois lados
+	if not v.tem(p + Vector3i.DOWN + fora):
+		v.por(p + Vector3i.DOWN + fora, (pal["pedra"] as Color).lightened(0.18))
+	if v.tem(p + Vector3i.UP):
+		v.pintar(p + Vector3i.UP, madeira.darkened(0.15))
+	for s in [lado, -lado]:
+		if v.tem(p + s):
+			v.pintar(p + s, madeira.lightened(0.05))
 
 
 # --- Prédios -------------------------------------------------------------------

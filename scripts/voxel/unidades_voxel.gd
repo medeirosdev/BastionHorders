@@ -107,6 +107,52 @@ static func _humano(v: VoxelBuilder, cor: Color, roupa: Color, pele := Criaturas
 	v.caixa(Vector3i(-3, 11, -2), Vector3i(2, 15, 2), pele)
 	v.por(Vector3i(-2, 13, 3), CriaturasVoxel.OLHO)
 	v.por(Vector3i(1, 13, 3), CriaturasVoxel.OLHO)
+	_detalhar_humano(v, cor, roupa, pele)
+
+
+const CABELOS := [Color("#3a2a1e"), Color("#6a4628"), Color("#c89a58"), Color("#2a2624"), Color("#8a3a1e")]
+
+
+## Acabamento do corpo humano: rosto, cabelo, gola, punhos, botas e a barra
+## do tabardo. Só repinta (ou põe 1 voxel de nariz), então elmos e chapéus
+## que vêm depois cobrem o que precisarem.
+static func _detalhar_humano(v: VoxelBuilder, cor: Color, roupa: Color, pele: Color) -> void:
+	var cabelo: Color = CABELOS[absi(hash(roupa.to_html() + cor.to_html())) % CABELOS.size()]
+	v.parte("cabeca")
+	# cabelo: nuca, topo e costeletas
+	v.caixa(Vector3i(-3, 12, -2), Vector3i(2, 15, -2), cabelo)
+	v.caixa(Vector3i(-3, 15, -2), Vector3i(2, 15, 1), cabelo)
+	for x in [-3, 2]:
+		v.caixa(Vector3i(x, 13, -1), Vector3i(x, 15, 1), cabelo)
+	v.caixa(Vector3i(-3, 15, 2), Vector3i(2, 15, 2), cabelo.lightened(0.08))  # franja
+	# sobrancelhas, nariz e boca
+	v.pintar(Vector3i(-2, 14, 2), cabelo.darkened(0.2))
+	v.pintar(Vector3i(1, 14, 2), cabelo.darkened(0.2))
+	v.caixa(Vector3i(-1, 12, 3), Vector3i(0, 12, 3), pele.darkened(0.1))
+	v.pintar(Vector3i(-1, 11, 2), pele.darkened(0.35))
+	v.pintar(Vector3i(0, 11, 2), pele.darkened(0.35))
+	v.pintar(Vector3i(-3, 12, 2), pele.lerp(Color("#e07a6a"), 0.25))  # bochechas
+	v.pintar(Vector3i(2, 12, 2), pele.lerp(Color("#e07a6a"), 0.25))
+	# tronco: gola, barra e emblema do tabardo
+	v.parte("tronco")
+	v.caixa(Vector3i(-2, 10, -1), Vector3i(1, 10, 1), roupa.lightened(0.18))
+	v.caixa(Vector3i(-2, 4, 2), Vector3i(1, 4, 2), cor.darkened(0.32))
+	v.pintar(Vector3i(-1, 8, 2), cor.lightened(0.35))
+	v.pintar(Vector3i(0, 8, 2), cor.lightened(0.35))
+	v.pintar(Vector3i(-1, 7, 2), cor.lightened(0.2))
+	v.pintar(Vector3i(0, 7, 2), cor.lightened(0.2))
+	# braços: ombro claro e punho escuro
+	for nome: String in ["braco_e", "braco_d"]:
+		v.parte(nome)
+		var x0 := 4 if nome == "braco_e" else -6
+		v.caixa(Vector3i(x0, 10, -1), Vector3i(x0 + 1, 10, 0), roupa.lightened(0.12))
+		v.caixa(Vector3i(x0, 5, -1), Vector3i(x0 + 1, 5, 0), roupa.darkened(0.22))
+	# botas: sola escura e cano dobrado
+	for nome: String in ["perna_e", "perna_d"]:
+		v.parte(nome)
+		var x0 := 0 if nome == "perna_e" else -3
+		v.caixa(Vector3i(x0, 0, -1), Vector3i(x0 + 2, 0, 1), CriaturasVoxel.BOTA.darkened(0.35))
+		v.caixa(Vector3i(x0, 1, -1), Vector3i(x0 + 2, 1, 0), CriaturasVoxel.BOTA.lightened(0.12))
 
 
 ## Elmo simples de metal com nasal.
@@ -185,6 +231,10 @@ static func guardiao(cor: Color) -> VoxelBuilder:
 	v.caixa(Vector3i(-3, 11, -2), Vector3i(2, 16, 2), aco)  # elmo fechado
 	v.caixa(Vector3i(-2, 13, 3), Vector3i(1, 13, 3), CriaturasVoxel.OLHO)
 	v.caixa(Vector3i(-1, 17, -1), Vector3i(0, 18, 1), cor)  # crista
+	v.caixa(Vector3i(-1, 12, 3), Vector3i(0, 12, 3), aco.lightened(0.15))  # viseira
+	v.caixa(Vector3i(-3, 16, -2), Vector3i(2, 16, 2), aco.lightened(0.12))
+	for x in [-3, 2]:
+		v.por(Vector3i(x, 14, 3), CriaturasVoxel.LATAO, 0.0, 0.35)  # rebites
 	v.parte("braco_d")
 	v.caixa(Vector3i(-6, 4, 1), Vector3i(-6, 4, 9), aco.lightened(0.2), 0.0, 0.3)  # espada
 	v.caixa(Vector3i(-7, 4, 1), Vector3i(-5, 4, 1), CriaturasVoxel.LATAO)

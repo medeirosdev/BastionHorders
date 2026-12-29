@@ -527,7 +527,7 @@ func _montar_mundo(semente: int) -> void:
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.tonemap_exposure = 1.05
 	e.glow_enabled = qualidade != "baixa" and not desligar.has("glow")
-	e.glow_intensity = 0.6 if qualidade == "alta" else 0.45
+	e.glow_intensity = 0.45 if qualidade == "alta" else 0.32
 	e.glow_bloom = 0.05
 	e.glow_hdr_threshold = 1.35  # só o que brilha de verdade (lava, tochas, magia)
 	e.adjustment_enabled = true

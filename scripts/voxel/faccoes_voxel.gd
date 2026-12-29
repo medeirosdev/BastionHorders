@@ -123,6 +123,34 @@ static func _anao(v: VoxelBuilder, cor: Color, roupa: Color, barba := BARBA, cal
 	v.caixa(Vector3i(-3, 6, 3), Vector3i(2, 9, 3), barba)
 	v.caixa(Vector3i(-2, 5, 3), Vector3i(1, 5, 3), barba.darkened(0.1))
 	v.caixa(Vector3i(-1, 4, 3), Vector3i(0, 4, 3), barba.darkened(0.2))
+	# barba trançada (mechas claras e escuras), bigode, sobrancelhas grossas
+	for x in range(-3, 3):
+		for y in range(5, 9):
+			if (x + y) % 2 == 0:
+				v.pintar(Vector3i(x, y, 3), barba.darkened(0.12))
+	v.pintar(Vector3i(-1, 6, 3), BRONZE)  # argolas da trança
+	v.pintar(Vector3i(0, 6, 3), BRONZE)
+	v.caixa(Vector3i(-2, 9, 4), Vector3i(1, 9, 4), barba.lightened(0.1))
+	v.pintar(Vector3i(-2, 12, 2), barba.darkened(0.25))
+	v.pintar(Vector3i(-3, 12, 2), barba.darkened(0.25))
+	v.pintar(Vector3i(1, 12, 2), barba.darkened(0.25))
+	v.pintar(Vector3i(2, 12, 2), barba.darkened(0.25))
+	v.caixa(Vector3i(-3, 12, -2), Vector3i(2, 12, -2), barba)  # cabelo da nuca
+	# tronco: gola, rebites no cinto, punhos e botas reforçadas
+	v.parte("tronco")
+	v.caixa(Vector3i(-2, 8, -1), Vector3i(1, 8, 1), roupa.lightened(0.15))
+	for x in [-4, -2, 1, 3]:
+		v.pintar(Vector3i(x, 4, 2), BRONZE.darkened(0.1))
+	for nome: String in ["braco_e", "braco_d"]:
+		v.parte(nome)
+		var x0 := 4 if nome == "braco_e" else -6
+		v.caixa(Vector3i(x0, 4, -1), Vector3i(x0 + 1, 4, 0), CriaturasVoxel.COURO_ESC)
+		v.caixa(Vector3i(x0, 8, -1), Vector3i(x0 + 1, 8, 0), roupa.lightened(0.12))
+	for nome: String in ["perna_e", "perna_d"]:
+		v.parte(nome)
+		var x1 := 0 if nome == "perna_e" else -3
+		v.caixa(Vector3i(x1, 0, -1), Vector3i(x1 + 2, 0, 1), CriaturasVoxel.BOTA.darkened(0.35))
+		v.caixa(Vector3i(x1, 1, 1), Vector3i(x1 + 2, 1, 1), ACO)  # biqueira de ferro
 
 
 static func _elmo_anao(v: VoxelBuilder, metal := ACO, chifres := false) -> void:
@@ -418,6 +446,18 @@ static func _fera(v: VoxelBuilder, cor: Color, pelo := PELO, roupa := Color("#5a
 	v.por(Vector3i(1, 11, 5), OSSO)
 	v.por(Vector3i(-2, 14, 3), Color("#ffcf4a"), 0.8)
 	v.por(Vector3i(1, 14, 3), Color("#ffcf4a"), 0.8)
+	# pelagem: listras no dorso, testa mais escura, juba de pelo claro
+	v.pintar(Vector3i(-2, 15, 2), pelo.darkened(0.3))
+	v.pintar(Vector3i(1, 15, 2), pelo.darkened(0.3))
+	v.caixa(Vector3i(-3, 15, -2), Vector3i(2, 15, 0), pelo.darkened(0.15))
+	v.pintar(Vector3i(-1, 12, 5), claro.darkened(0.2))  # boca
+	v.pintar(Vector3i(0, 12, 5), claro.darkened(0.2))
+	v.parte("tronco")
+	for y in range(6, 11, 2):
+		v.caixa(Vector3i(-3, y, -2), Vector3i(2, y, -2), pelo.darkened(0.22))
+	for x in range(-4, 4, 2):
+		v.pintar(Vector3i(x, 4, 2), OSSO)  # contas de osso na tanga
+
 	if orelha_alta:
 		v.caixa(Vector3i(-3, 16, -1), Vector3i(-2, 17, 0), pelo.darkened(0.15))
 		v.caixa(Vector3i(1, 16, -1), Vector3i(2, 17, 0), pelo.darkened(0.15))

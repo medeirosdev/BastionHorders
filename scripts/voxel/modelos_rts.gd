@@ -17,14 +17,21 @@ static func rig_unidade(modelo: String, cor: Color) -> RigVoxel:
 	var cena: PackedScene = _rigs.get(chave)
 	if cena == null:
 		var rig: RigVoxel
+		var vb: VoxelBuilder
 		if FaccoesVoxel.existe(modelo):
-			rig = FaccoesVoxel.builder(modelo, cor).construir_rig()
+			vb = FaccoesVoxel.builder(modelo, cor)
+		elif UnidadesVoxel.existe(modelo):
+			vb = UnidadesVoxel.builder(modelo, cor)
+		else:
+			vb = CriaturasVoxel.builder(modelo)
+			Acabamento.faixa_time(vb, cor)
+		Acabamento.unidade(vb)
+		rig = vb.construir_rig()
+		if FaccoesVoxel.existe(modelo):
 			FaccoesVoxel.configurar(rig, modelo)
 		elif UnidadesVoxel.existe(modelo):
-			rig = UnidadesVoxel.builder(modelo, cor).construir_rig()
 			UnidadesVoxel.configurar(rig, modelo)
 		else:
-			rig = CriaturasVoxel.builder(modelo).construir_rig()
 			CriaturasVoxel.configurar(rig, modelo)
 		for filho in rig.find_children("*", "", true, false):
 			filho.owner = rig
@@ -61,6 +68,11 @@ static func barreira(tipo: String, faccao: String, cor: Color) -> Dictionary:
 		return _estruturas[chave]
 	var poste := EstruturasVoxel.barreira_poste(tipo, faccao, cor)
 	var braco := EstruturasVoxel.barreira_braco(tipo, faccao, cor)
+	var pal: Dictionary = EstruturasVoxel.PALETAS.get(faccao, EstruturasVoxel.PALETAS["humanos"])
+	var pedra: Color = pal["pedra"]
+	var extras := [pedra.lightened(0.05), pedra.lightened(0.1)]
+	Acabamento.estrutura(poste, pal, extras)
+	Acabamento.estrutura(braco, pal, extras)
 	var res := {
 		"poste": poste.construir(true),
 		"braco": braco.construir(false) if not braco.voxels.is_empty() else null,
