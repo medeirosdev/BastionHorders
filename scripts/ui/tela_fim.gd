@@ -5,12 +5,12 @@ extends RefCounted
 
 const CONTROLES_TECLADO := [
 	["Clique esquerdo", "selecionar · caixa · construir (vários seguidos; arraste muralhas)"],
-	["Clique direito · Esc", "mover · atacar · coletar · guarnecer · sair do modo construir"],
+	["Clique direito · Esc", "mover · atacar · coletar · guarnecer · embarcar · sair do modo construir"],
 	["WASD / setas / bordas · botão do meio", "mover a câmera"],
 	["Ctrl/Alt + botão do meio · Ctrl + WASD", "girar e inclinar a câmera"],
 	["Roda · Home", "zoom · câmera padrão"],
-	["R · F · G · Del", "atacar-mover · parar · esvaziar · demolir"],
-	["Q · E · Espaço", "exército · coletores parados · base"],
+	["R · F · G · Del", "atacar-mover · parar · esvaziar/desembarcar · demolir"],
+	["Q · E · Espaço · H", "exército · coletores parados · último alerta · base"],
 	["Tab, F1–F4 · Z X C V B N M", "abas · itens da aba"],
 	["Ctrl+1–9 · 1–9 · F3", "salvar / chamar grupos · FPS"],
 ]
@@ -134,43 +134,124 @@ static func criar_pausa(partida: Partida) -> Control:
 static func criar(partida: Partida, time_vencedor: int) -> Control:
 	var raiz := _fundo(partida)
 	var v := _caixa(raiz)
-	var nomes: Array[String] = []
 	var cor := Color.WHITE
+	if partida.sobrevivencia:
+		var sv := partida.sobrevivencia
+		_titulo(v, "A horda venceu", Color("#ff8a8a"))
+		var sub0 := _sub(v, "Vocês resistiram a %d onda%s em %s%s" % [sv.vencidas, "s" if sv.vencidas != 1 else "",
+			_tempo(partida.tempo), "  ·  novo recorde!" if sv.recorde else "  ·  recorde: %d" % Conquistas.recorde_ondas()])
+		sub0.add_theme_color_override("font_color", Color("#ffd870") if sv.recorde else Color("#b8bcc8"))
+	else:
+		var nomes: Array[String] = []
+		for j in partida.jogadores:
+			if j.time == time_vencedor:
+				nomes.append(j.nome)
+				cor = j.cor
+		_titulo(v, "Vitória: " + " e ".join(nomes), cor.lightened(0.3))
+		_sub(v, "Partida de %s  ·  %s" % [_tempo(partida.tempo), Mapa.TIPOS.get(partida.mapa.tipo, {}).get("nome", "")])
+
+	# placar com estandarte
+	var grade := GridContainer.new()
+	grade.columns = 7
+	grade.add_theme_constant_override("h_separation", 22)
+	grade.add_theme_constant_override("v_separation", 6)
+	for cab in ["", "JOGADOR", "FACÇÃO", "OURO COLETADO", "ABATES", "PERDAS", "UNIDADE MAIS LETAL"]:
+		grade.add_child(_rotulo(cab, 13, Estilo.OURO))
 	for j in partida.jogadores:
-		if j.time == time_vencedor:
-			nomes.append(j.nome)
-			cor = j.cor
-	_titulo(v, "Vitória: " + " e ".join(nomes), cor.lightened(0.3))
-	var t := int(partida.tempo)
+		var venceu := j.time == time_vencedor and partida.sobrevivencia == null
+		var tr := TextureRect.new()
+		tr.texture = j.estandarte
+		tr.custom_minimum_size = Vector2(21, 28)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		grade.add_child(tr)
+		var letal := partida.estatisticas.unidade_letal(j)
+		var txt_letal := "—" if letal[0] == "" else "%s (%d)" % [Dados.nome(letal[0], j.faccao), letal[1]]
+		for txt in [("★ " if venceu else "") + j.nome + (" (IA)" if not j.humano else ""), Dados.FACCOES[j.faccao]["nome"],
+				str(j.ouro_coletado), str(j.abates), str(j.mortes), txt_letal]:
+			grade.add_child(_rotulo(txt, 15, j.cor.lightened(0.35)))
+	v.add_child(grade)
+
+	# herói da partida
+	var mvp := partida.estatisticas.heroi_da_partida()
+	if not mvp.is_empty():
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		h.add_child(_rotulo("HERÓI DA PARTIDA", 13, Estilo.OURO))
+		var nome_mvp := Dados.nome(mvp["tipo"], mvp["faccao"])
+		var extra := ("nível %d · " % mvp["nivel"]) if mvp["heroi"] else ""
+		h.add_child(_rotulo("%s de %s — %s%d abates" % [nome_mvp, mvp["nome_j"], extra, mvp["abates"]], 15, (mvp["cor"] as Color).lightened(0.35)))
+		v.add_child(h)
+
+	# gráficos
+	var gs := HBoxContainer.new()
+	gs.add_theme_constant_override("separation", 14)
+	for par in [[1, "EXÉRCITO (população em soldados)"], [2, "OURO COLETADO"]]:
+		var g := Grafico.new()
+		g.partida = partida
+		g.serie = par[0]
+		g.titulo = par[1]
+		gs.add_child(g)
+	v.add_child(gs)
+
+	# conquistas novas
+	var novas: Array = partida.estatisticas.novas
+	if not novas.is_empty():
+		v.add_child(_rotulo("★ CONQUISTAS DESBLOQUEADAS", 13, Color("#ffd870")))
+		var fl := HFlowContainer.new()
+		fl.add_theme_constant_override("h_separation", 10)
+		fl.add_theme_constant_override("v_separation", 6)
+		for id: String in novas:
+			fl.add_child(_selo(Conquistas.nome(id), Conquistas.desc(id)))
+		v.add_child(fl)
+
+	var bot := HBoxContainer.new()
+	bot.add_theme_constant_override("separation", 12)
+	bot.alignment = BoxContainer.ALIGNMENT_CENTER
+	var b := botao("Jogar de novo", partida.reiniciar)
+	bot.add_child(b)
+	bot.add_child(botao("Voltar ao menu", partida.voltar_ao_menu))
+	v.add_child(bot)
+	b.call_deferred("grab_focus")
+	return raiz
+
+
+static func _tempo(t: float) -> String:
+	var n := int(t)
+	return "%d min %02d s" % [n / 60, n % 60]
+
+
+static func _sub(v: VBoxContainer, texto: String) -> Label:
 	var sub := Label.new()
-	sub.text = "Partida de %d min %02d s" % [t / 60, t % 60]
+	sub.text = texto
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_override("font", load("res://assets/fonts/EBGaramond12-Italic.ttf"))
 	sub.add_theme_font_size_override("font_size", 22)
 	sub.add_theme_color_override("font_color", Color("#b8bcc8"))
 	v.add_child(sub)
-	var grade := GridContainer.new()
-	grade.columns = 5
-	grade.add_theme_constant_override("h_separation", 30)
-	grade.add_theme_constant_override("v_separation", 6)
-	for cab in ["JOGADOR", "FACÇÃO", "OURO COLETADO", "ABATES", "PERDAS"]:
-		var l := Label.new()
-		l.text = cab
-		l.add_theme_font_override("font", load("res://assets/fonts/Inter-SemiBold.otf"))
-		l.add_theme_font_size_override("font_size", 13)
-		l.add_theme_color_override("font_color", Estilo.OURO)
-		grade.add_child(l)
-	for j in partida.jogadores:
-		var venceu := j.time == time_vencedor
-		for txt in [("★ " if venceu else "") + j.nome + (" (IA)" if not j.humano else ""), Dados.FACCOES[j.faccao]["nome"], str(j.ouro_coletado), str(j.abates), str(j.mortes)]:
-			var l := Label.new()
-			l.text = txt
-			l.add_theme_font_override("font", load("res://assets/fonts/Inter-SemiBold.otf"))
-			l.add_theme_color_override("font_color", j.cor.lightened(0.35))
-			grade.add_child(l)
-	v.add_child(grade)
-	var b := botao("Jogar de novo", partida.reiniciar)
-	v.add_child(b)
-	v.add_child(botao("Voltar ao menu", partida.voltar_ao_menu))
-	b.call_deferred("grab_focus")
-	return raiz
+	return sub
+
+
+static func _rotulo(txt: String, tam: int, cor: Color) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_override("font", load("res://assets/fonts/Inter-SemiBold.otf"))
+	l.add_theme_font_size_override("font_size", tam)
+	l.add_theme_color_override("font_color", cor)
+	return l
+
+
+## Selo de conquista (nome + descrição), usado no fim e no menu.
+static func _selo(nome: String, desc: String, feita := true) -> Control:
+	var p := PanelContainer.new()
+	var sb := Estilo.caixa(Color(0.16, 0.12, 0.04, 0.9) if feita else Color(0.06, 0.07, 0.09, 0.9),
+		Color("#ffd870") if feita else Color(1, 1, 1, 0.12), 1, 6, 0)
+	sb.set_content_margin_all(8)
+	p.add_theme_stylebox_override("panel", sb)
+	var vv := VBoxContainer.new()
+	vv.add_theme_constant_override("separation", 1)
+	p.add_child(vv)
+	vv.add_child(_rotulo(("★ " if feita else "") + nome, 14, Color("#ffe6a0") if feita else Color("#8a8f9a")))
+	var d := _rotulo(desc, 12, Color("#c8ccd6") if feita else Color("#6a707c"))
+	vv.add_child(d)
+	return p

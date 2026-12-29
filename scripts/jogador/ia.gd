@@ -22,6 +22,11 @@ var _armadilhas_feitas := false
 var _t_extrator := 240.0
 var _t_reliquia := 200.0
 var _t_acampamento := 0.0
+## Desembarque pelo rio: 0 preparando, 1 embarcando, 2 navegando.
+var _t_barco := 330.0
+var _estado_barco := 0
+var _t_estado_barco := 0.0
+var _alvo_barco := Vector3.INF
 
 
 func configurar(p: Partida, jog: Jogador) -> void:
@@ -55,6 +60,126 @@ func _process(delta: float) -> void:
 		_melhorias()
 	_exercito()
 	_herois_e_poderes()
+	_barcos()
+
+
+# --- Barcos ----------------------------------------------------------------------------
+
+func _meu_barco() -> Unidade:
+	for u: Unidade in j.unidades:
+		if u.vivo and u.barco:
+			return u
+	return null
+
+
+func _barcos() -> void:
+	if partida.tempo < _t_barco or partida.sobrevivencia or partida.mapa.congelado:
+		return
+	var b := _meu_barco()
+	match _estado_barco:
+		0:
+			if j.contar("doca") == 0:
+				if j.ouro < 180:
+					return
+				var c := _lugar_doca()
+				if c.x < 0 or partida.cmd(j, ["construir", "doca", c]) != "":
+					_t_barco = partida.tempo + 150.0  # sem água por perto: tenta bem depois
+				return
+			if not j.tem_predio("doca"):
+				return
+			if b == null:
+				if partida.na_fila(j, "barco") == 0 and j.ouro >= 160:
+					partida.cmd(j, ["treinar", "barco"])
+				return
+			var alvo := _alvo_ataque()
+			if alvo == null:
+				return
+			var cm := _margem_alcancavel(Mapa.celula_de(b.global_position), Mapa.celula_de(alvo.global_position))
+			if cm.x < 0:
+				_t_barco = partida.tempo + 300.0  # não dá para chegar no inimigo pela água
+				return
+			var tropa: Array = []
+			for u: Unidade in j.unidades:
+				if u.vivo and u.pode_embarcar() and not u.eh_coletor() and u.ordem == Unidade.Ordem.PARADO and u.global_position.distance_to(b.global_position) < 40.0:
+					tropa.append(u)
+				if tropa.size() >= 7:
+					break
+			if tropa.size() < 5:
+				return
+			partida.cmd(j, ["embarcar", partida.nids(tropa), b.nid])
+			_estado_barco = 1
+			_t_estado_barco = partida.tempo
+			_alvo_barco = alvo.global_position
+		1:
+			if b == null:
+				_estado_barco = 0
+				return
+			var espera := partida.tempo - _t_estado_barco
+			if b.carga_barco.size() >= 5 or (espera > 35.0 and b.carga_barco.size() >= 2):
+				partida.cmd(j, ["desembarcar", [b.nid], _alvo_barco, false, true])
+				_estado_barco = 2
+				_t_estado_barco = partida.tempo
+			elif espera > 55.0:
+				_estado_barco = 0
+				_t_barco = partida.tempo + 60.0
+		2:
+			if b == null or b.carga_barco.is_empty() or partida.tempo - _t_estado_barco > 140.0:
+				_estado_barco = 0
+				_t_barco = partida.tempo + 200.0
+
+
+## Lugar para a doca: a beira da água mais perto da fortaleza (até 60 células)
+## de onde um barco chega perto do inimigo (o mapa pode ter lagos e fossos soltos).
+func _lugar_doca() -> Vector2i:
+	var f := j.fortaleza()
+	var alvo := _alvo_ataque()
+	if f == null or alvo == null:
+		return Vector2i(-1, -1)
+	var fc := f.celula + f.tam / 2
+	var candidatas: Array = []  # [distância, célula]
+	for x in range(maxi(0, fc.x - 60), mini(partida.mapa.largura, fc.x + 61)):
+		for z in range(maxi(0, fc.y - 60), mini(partida.mapa.altura, fc.y + 61)):
+			var c := Vector2i(x, z)
+			var d := Vector2(c - fc).length()
+			if d <= 60.0 and partida.mapa.agua_vizinha(c, Vector2i(2, 2)) and partida.motivo_nao_construir(j, "doca", c) == "":
+				candidatas.append([d, c])
+	candidatas.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var vistas := {}  # células de água já cobertas por uma inundação
+	for cand: Array in candidatas:
+		var agua := partida.mapa.margem_para_barco(cand[1], 3, true)
+		if agua.x < 0 or vistas.has(agua):
+			continue
+		if _margem_alcancavel(agua, Mapa.celula_de(alvo.global_position), vistas).x >= 0:
+			return cand[1]
+	return Vector2i(-1, -1)
+
+
+## A margem mais perto de `perto` (até 30 células) que um barco alcança saindo
+## de `de` pela água. `vistas` recebe a água inundada (para não repetir).
+func _margem_alcancavel(de: Vector2i, perto: Vector2i, vistas := {}) -> Vector2i:
+	var m := partida.mapa
+	var fila: Array[Vector2i] = [de]
+	var visto := {de: true}
+	var melhor := Vector2i(-1, -1)
+	var melhor_d := 30.0 * 30.0
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	var i := 0
+	while i < fila.size():
+		var c: Vector2i = fila[i]
+		i += 1
+		vistas[c] = true
+		var d := float(Vector2(c - perto).length_squared())
+		for v: Vector2i in dirs:
+			var p: Vector2i = c + v
+			if not m.dentro(p) or visto.has(p):
+				continue
+			if m.navegavel(p):
+				visto[p] = true
+				fila.append(p)
+			elif d < melhor_d and m.tipo_terreno(p) != Mapa.Terreno.PONTE and m.terreno_livre(p):
+				melhor_d = d
+				melhor = c
+	return melhor
 
 
 # --- Herói, poderes e formação ------------------------------------------------------------
@@ -398,7 +523,8 @@ func _exercito() -> void:
 	var soldados: Array = []
 	var pop_exercito := 0
 	for u: Unidade in j.unidades:
-		if u.vivo and not u.eh_coletor() and u.guarnicao == null:
+		if u.vivo and not u.eh_coletor() and u.guarnicao == null and u.a_bordo == null and not u.barco \
+				and u.ordem != Unidade.Ordem.EMBARCAR:
 			soldados.append(u)
 			pop_exercito += int(u.info["pop"])
 	# arqueiros sobem nas torres/muralhas vazias

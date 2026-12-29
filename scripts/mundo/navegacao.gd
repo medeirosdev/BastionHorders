@@ -13,6 +13,8 @@ const PESO_PREDIO := 30.0
 
 var mapa: Mapa
 var grades: Array[AStarGrid2D] = []
+## Barcos: só a água aberta (inclusive sob pontes) é caminho.
+var agua: AStarGrid2D
 
 
 func _init(m: Mapa, n_times: int) -> void:
@@ -27,6 +29,14 @@ func _init(m: Mapa, n_times: int) -> void:
 		g.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 		g.update()
 		grades.append(g)
+	agua = AStarGrid2D.new()
+	agua.region = Rect2i(0, 0, mapa.largura, mapa.altura)
+	agua.cell_size = Vector2.ONE
+	agua.offset = Vector2(0.5, 0.5)
+	agua.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	agua.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	agua.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	agua.update()
 	for x in mapa.largura:
 		for z in mapa.altura:
 			atualizar(Vector2i(x, z))
@@ -41,6 +51,7 @@ func grade(time: int) -> AStarGrid2D:
 func atualizar(c: Vector2i) -> void:
 	if not mapa.dentro(c):
 		return
+	agua.set_point_solid(c, not mapa.navegavel(c))
 	var livre := mapa.terreno_livre(c)
 	var e = mapa.ocupante.get(c)
 	var sobre_agua: bool = e != null and (e as Entidade).info.get("sobre_agua", false)
@@ -95,6 +106,28 @@ func caminho(time: int, de: Vector3, para: Vector3) -> PackedVector3Array:
 	if not res.is_empty() and b == Mapa.celula_de(para):
 		res[res.size() - 1] = Vector3(para.x, Mapa.altura_em(para), para.z)
 	return res
+
+
+## Caminho de barco (água), em pontos do mundo; vazio se não dá para chegar.
+func caminho_agua(de: Vector3, para: Vector3) -> PackedVector3Array:
+	var a := _valida(agua, Mapa.celula_de(de))
+	var b := _valida(agua, Mapa.celula_de(para))
+	var res := PackedVector3Array()
+	if agua.is_point_solid(a) or agua.is_point_solid(b) or a == b:
+		return res
+	var ids := agua.get_id_path(a, b, true)
+	for i in range(1, ids.size()):
+		res.append(Vector3(ids[i].x + 0.5, 0, ids[i].y + 0.5))
+	return res
+
+
+## O barco chega de verdade em `para` (e não só até onde dá)?
+func alcanca_agua(de: Vector3, para: Vector3) -> bool:
+	var b := _valida(agua, Mapa.celula_de(para))
+	var cam := caminho_agua(de, para)
+	if cam.is_empty():
+		return _valida(agua, Mapa.celula_de(de)) == b
+	return Vector2(Mapa.celula_de(cam[cam.size() - 1]) - b).length() <= 2.0
 
 
 func _valida(g: AStarGrid2D, c: Vector2i) -> Vector2i:

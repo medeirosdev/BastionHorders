@@ -6,7 +6,7 @@
 
 ![Godot 4.8](https://img.shields.io/badge/Godot-4.8-478cbf?logo=godotengine&logoColor=white)
 ![GDScript](https://img.shields.io/badge/GDScript-100%25-355570)
-![Modos](https://img.shields.io/badge/1v1%20·%202v2%20·%20online-local%20e%20rede-e9c27a)
+![Modos](https://img.shields.io/badge/1v1%20·%202v2%20·%20sobreviv%C3%AAncia%20·%20online-local%20e%20rede-e9c27a)
 ![Facções](https://img.shields.io/badge/fac%C3%A7%C3%B5es-5-b06aff)
 
 <img src="docs/screenshots/menu.jpg" width="900" alt="Menu do Bastion Horders">
@@ -42,6 +42,30 @@ poder global capaz de virar a luta.
 <tr>
 <td align="center"><sub>Ciclo de dia e noite, chuva, neve e tempestade</sub></td>
 <td align="center"><sub>Casas com moradores, extrator com canos de ouro e caravana</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/inverno.jpg" alt="Inverno"></td>
+<td><img src="docs/screenshots/barcos.jpg" alt="Barcos"></td>
+</tr>
+<tr>
+<td align="center"><sub>Estações do ano: no inverno a neve cobre o chão e os rios congelam</sub></td>
+<td align="center"><sub>Doca e barco levando tropas para desembarcar pelo flanco</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/sobrevivencia.jpg" alt="Sobrevivência"></td>
+<td><img src="docs/screenshots/pos_partida.jpg" alt="Tela pós-partida"></td>
+</tr>
+<tr>
+<td align="center"><sub>Sobrevivência cooperativa contra ondas da horda</sub></td>
+<td align="center"><sub>Tela pós-partida com gráficos de exército e ouro</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/mercador.jpg" alt="Mercador viajante"></td>
+<td><img src="docs/screenshots/conquistas.jpg" alt="Conquistas"></td>
+</tr>
+<tr>
+<td align="center"><sub>Evento aleatório: o mercador viajante</sub></td>
+<td align="center"><sub>Conquistas e recorde da Sobrevivência</sub></td>
 </tr>
 </table>
 
@@ -82,6 +106,7 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 - Casas de moradores que tomam café, leem, conversam, brincam, têm filhos e pagam imposto.
 - Extrator de ouro ligado ao depósito por **canos**. O inimigo pode cortar os canos.
 - Caravanas que rendem mais quanto mais longe viajam e que podem ser saqueadas.
+- Barra de cima com a renda por minuto, o tamanho do exército e um aviso piscando quando há coletores parados.
 - Relíquias no mapa (ouro, visão, velocidade), capturadas por quem ficar perto delas.
 
 **Exército**
@@ -89,6 +114,7 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 - Veteranos ganham estrelas por abates (+10% de vida e de dano por estrela).
 - Formações (`K`): **linha** (+dano), **cunha** (+velocidade) e **quadrado** (aguenta mais dano).
 - Cavalaria com investida, voadores que passam por cima dos muros e sapadores que derrubam trechos de muralha.
+- **Barcos** (feitos na Doca, que fica na beira da água): levam até 8 tropas pelo rio. Clique com o botão direito no barco para embarcar e na margem para desembarcar. Se o barco afundar, quem está a bordo nada até a margem ferido.
 
 **Mundo**
 - Seis tipos de mapa (vale, rio das pontes, planaltos, passo nevado, cânion, arquipélago) em três tamanhos.
@@ -99,10 +125,25 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
   - na tempestade caem raios.
 - Acampamentos neutros guardam as minas de expansão e dão ouro a quem os limpa.
 - **Pontes destrutíveis**: derrube a ponte (tecla `R` + clique) com o inimigo em cima. Qualquer lado pode reconstruir.
+- **Estações do ano** (2 min 30 s cada):
+  - primavera: os moradores têm filhos mais rápido;
+  - verão: tempo firme;
+  - outono: as folhas ficam cor de ferrugem e a coleta rende 15% a mais;
+  - inverno: neve no chão e, nos mapas frios, **os rios congelam**. O gelo abre passagens novas (e as pontes deixam de ser o único caminho), mas racha no fim do inverno e machuca quem ainda estiver em cima.
+- **Eventos aleatórios**, a cada poucos minutos:
+  - um **meteoro** cai com aviso e deixa uma mina rica por 5 minutos;
+  - uma **praga** enfraquece as casas (menos imposto, sem nascimentos), exceto as que estão perto de um santuário;
+  - um **mercador viajante** aparece num ponto justo do mapa e vende mercenários, elixir e pergaminho de poder.
+
+**Progressão**
+- **Tela pós-partida** com placar, gráficos de exército e de ouro ao longo do tempo, a unidade mais letal de cada um e o herói da partida.
+- **20 conquistas**, como vencer com cada facção, vencer em menos de 12 minutos, desembarcar de barco, andar sobre o rio congelado e derrotar um chefe da horda.
+- **Perfil**: nome, cor e estandarte (fundo e emblema). O estandarte aparece na barra de cima, na sua Fortaleza e no placar, e vai junto para a partida online.
 
 ## Modos de jogo
 
 - **1 contra 1** e **2 contra 2**, contra a IA (fácil, normal ou difícil) ou contra amigos no mesmo computador. Cada jogador humano ganha um pedaço da tela, com teclado e mouse ou controle.
+- **Sobrevivência cooperativa**: dois jogadores (ou você e a IA) defendem juntos contra ondas cada vez maiores, que vêm do norte. A cada 10 ondas chega um **chefe**. Vencer uma onda dá ouro, e o recorde fica salvo.
 - **Online 1 contra 1**, contra um amigo em outro computador (detalhes abaixo).
 
 ### Como jogar online
@@ -125,13 +166,14 @@ porta **7777 (UDP)** no roteador, ou os dois podem usar uma VPN de jogos (Radmin
 | `W` `A` `S` `D` / setas, botão do meio arrastando | Mover a câmera |
 | Roda do mouse · `Ctrl` + botão do meio | Zoom · girar a câmera |
 | Clique / arrastar | Selecionar (clique duplo seleciona todos do mesmo tipo na tela) |
-| Botão direito | Mover, atacar, coletar, entrar na torre |
+| Botão direito | Mover, atacar, coletar, entrar na torre, embarcar no barco, desembarcar na margem |
 | `R` + clique | Atacar-mover (e atacar pontes) |
-| `F` · `G` · `Delete` | Parar · esvaziar guarnição · demolir |
+| `F` · `G` · `Delete` | Parar · esvaziar guarnição ou desembarcar · demolir |
 | `Z` `X` `C` `V` `B` `N` `M` `,` `.` | Itens da aba atual (`Tab` / `F1`–`F4` trocam a aba) |
 | `U` `I` `O` | Ações da seleção: habilidades do herói, evoluir muro, ramos de torre… |
 | `T` · `K` | Poder da facção · trocar formação |
-| `Q` · `E` · `Espaço` | Todo o exército · coletores parados · voltar à base |
+| `Q` · `E` | Todo o exército · coletores parados |
+| `Espaço` · `H` | Ir ao último alerta (ataque, evento) · voltar à base |
 | `Ctrl` + `1`–`9` / `1`–`9` | Salvar / chamar grupo |
 | `Esc` | Pausa (cancela o modo atual) |
 
@@ -151,6 +193,15 @@ Por exemplo, uma partida acelerada só entre IAs que salva uma captura:
 tools/teste.sh --resolution 1280x720 -- --auto --mapa=rio --velocidade=8 --tempo=90 \
   --captura=capturas_teste/teste.png --log
 ```
+
+Outras opções úteis nos testes:
+
+| Opção | O que faz |
+|---|---|
+| `--sobrevivencia` · `--onda=N` | Modo Sobrevivência, começando na onda N |
+| `--estacao=inverno` · `--estacao=inverno+` | Começa no inverno (com `+`, já com o rio congelado) |
+| `--evento=meteoro\|praga\|mercador` · `--sem_eventos` | Dispara o evento aos 5 s · desliga os eventos |
+| `--cenario=barcos` | Monta uma doca com um barco cheio e manda desembarcar |
 
 Para testar a rede em uma só máquina, abra duas instâncias da cena de teste. Nela a
 IA joga por cada lado, e as ordens passam pela rede:

@@ -46,6 +46,9 @@ var _ponte_da_celula: Dictionary = {}
 var neutros: Jogador            # dono dos acampamentos (time 9, fora de `jogadores`)
 var acampamentos: Array = []    # [{"centro": Vector3, "unidades": Array, "limpo": bool}]
 var _t_reliquias := 0.0
+var estatisticas: Estatisticas
+var eventos: Eventos             # null com --sem_eventos
+var sobrevivencia: Sobrevivencia # só no modo Sobrevivência
 var ias: Array = []
 var tempo := 0.0
 var pausado := false
@@ -73,6 +76,7 @@ func _ready() -> void:
 			{"tipo": "humano", "dispositivo": -1, "faccao": "humanos"},
 			{"tipo": "ia", "faccao": "goblins", "dificuldade": 1}]}
 	dois_contra_dois = config.get("modo", "1v1") == "2v2"
+	var modo_sobrevivencia: bool = config.get("modo", "1v1") == "sobrevivencia"
 	var semente: int = config.get("semente", 0)
 	if semente == 0:
 		semente = randi() % 999999 + 1
@@ -91,7 +95,14 @@ func _ready() -> void:
 		j.humano = s.get("tipo", "ia") == "humano"
 		j.dispositivo = s.get("dispositivo", -2) if j.humano else -2
 		j.dificuldade = s.get("dificuldade", 1)
+		if modo_sobrevivencia:
+			j.time = 0
+		if s.has("perfil"):
+			j.personalizar(s["perfil"])
 		jogadores.append(j)
+	_ajustar_cores()
+	if modo_sobrevivencia:
+		sobrevivencia = Sobrevivencia.new(self)
 
 	var cfg_rede: Dictionary = config.get("rede", {})
 	if not cfg_rede.is_empty() and Rede.ativa():
@@ -103,8 +114,11 @@ func _ready() -> void:
 	_montar_mundo(semente)
 	for j in jogadores:
 		_base_inicial(j)
-	if not OS.get_cmdline_user_args().has("--sem_neutros"):
+	if not OS.get_cmdline_user_args().has("--sem_neutros") and sobrevivencia == null:
 		_criar_acampamentos()
+	estatisticas = Estatisticas.new(self)
+	if not OS.get_cmdline_user_args().has("--sem_eventos"):
+		eventos = Eventos.new(self)
 	for j in jogadores:
 		var com_ia := not j.humano
 		if rede:
@@ -126,7 +140,7 @@ func _ready() -> void:
 
 
 ## Teste: --construir=tipo (já entra no modo de construção), --giro=rad,
-## --selecionar (seleciona o exército) e --zoom=n na primeira tela.
+## --selecionar (seleciona o exército), --zoom=n e --foco=x,z na primeira tela.
 func _teste_hud() -> void:
 	var a: AreaJogador = areas[0]
 	if a.jogador == null:
@@ -142,6 +156,9 @@ func _teste_hud() -> void:
 				a.giro = float(kv[1])
 			"zoom":
 				a.zoom = float(kv[1])
+			"foco":  # --foco=x,z (célula)
+				var xz := kv[1].split(",")
+				a.foco = Mapa.centro_celula(Vector2i(int(xz[0]), int(xz[1])))
 			"selecionar":
 				a._selecionar_exercito(false)
 			"pausar":
@@ -165,6 +182,41 @@ func _cenario(a: AreaJogador, qual: String) -> void:
 		var c := Mapa.celula_de(f.global_position - d * 6.5 + lado * (float(i) - 2.0) * 3.4) - Vector2i.ONE
 		if motivo_nao_construir(j, predios[i], c) == "":
 			criar_estrutura(predios[i], j, c, true)
+	if qual == "barcos":
+		# doca na margem mais perto, barco e uma tropa que embarca e desembarca do outro lado
+		var cm := mapa.margem_para_barco(Mapa.celula_de(f.global_position), 60)
+		if cm.x < 0:
+			print("cenário barcos: sem água")
+			return
+		for dz in range(-3, 3):
+			for dx in range(-3, 3):
+				var cd := cm + Vector2i(dx, dz)
+				if mapa.area_livre(cd, Vector2i(2, 2)) and mapa.agua_vizinha(cd, Vector2i(2, 2)):
+					criar_estrutura("doca", j, cd, true)
+					break
+			if j.contar("doca") > 0:
+				break
+		var b := criar_unidade("barco", j, Mapa.centro_celula(cm))
+		print("cenário barcos: margem %s terreno %d navegavel %s, barco em %s" % [str(cm), mapa.tipo_terreno(cm), str(mapa.navegavel(cm)), str(b.global_position)])
+		get_tree().create_timer(30.0).timeout.connect(func() -> void: a.foco = b.global_position)
+		get_tree().create_timer(44.0).timeout.connect(func() -> void:
+			a.foco = b.global_position
+			print("cenário barcos: a bordo %d" % b.carga_barco.size()))
+		get_tree().create_timer(20.0).timeout.connect(func() -> void:
+			print("cenário barcos: barco agora em %s (célula %s, navegável %s)" % [str(b.global_position), str(Mapa.celula_de(b.global_position)), str(mapa.navegavel(Mapa.celula_de(b.global_position)))]))
+		var tropa: Array = []
+		for k in 6:
+			var ct := mapa.livre_mais_proxima(cm, j.time, 6)
+			tropa.append(criar_unidade(Dados.FACCOES[j.faccao]["unidades"][1 + k % 2], j, Mapa.centro_celula(ct) + Vector3(k % 3 - 1, 0, k / 3) * 0.6))
+		cmd(j, ["embarcar", nids(tropa), b.nid])
+		a.foco = Mapa.centro_celula(cm)
+		a.zoom = 26.0
+		var alvo_d := Vector3(cm.x + 3.5, 0, mapa.altura - cm.y - 0.5)
+		print("cenário barcos: caminho de água até o outro lado: %d pontos" % nav.caminho_agua(b.global_position, alvo_d).size())
+		get_tree().create_timer(10.0).timeout.connect(func() -> void:
+			print("cenário barcos: a bordo %d, indo desembarcar em %s" % [b.carga_barco.size(), str(alvo_d)])
+			cmd(j, ["desembarcar", [b.nid], alvo_d, false, true]))
+		return
 	if qual == "unidades":
 		# todas as unidades extras e heróis de cada facção, em fileiras, para ver os modelos
 		var fileira := 0
@@ -278,6 +330,13 @@ func _registrar() -> void:
 		linha += " | %s %s: ouro %d pop %d/%d est %d (torres %d muros %d) un %d abates %d %s" % [j.nome, j.faccao.substr(0, 4), j.ouro, j.pop, j.pop_max, j.estruturas.size(), torres, muros, j.unidades.size(), j.abates, str(extras) if not extras.is_empty() else ""]
 	print(linha)
 	print("   relíquias: ", ", ".join(reliquias.map(func(r: Reliquia) -> String: return "%s=%d" % [r.tipo, r.dono])), "  efeitos ativos ", efeitos_ativos.size())
+	var barcos := unidades.filter(func(u: Unidade) -> bool: return u.barco)
+	var a_bordo := 0
+	for b: Unidade in barcos:
+		a_bordo += b.carga_barco.size()
+	print("   %s · %s%s · barcos %d (a bordo %d) · praga %d · mercador %s · minas %d%s" % [ambiente.nome_estacao(), ambiente.clima,
+		" · GELO" if mapa.congelado else "", barcos.size(), a_bordo, int(eventos.praga) if eventos else 0,
+		"sim" if eventos and eventos.mercador else "não", minas.size(), (" · " + sobrevivencia.texto_hud()) if sobrevivencia else ""])
 	var vp := (areas[0] as AreaJogador).viewport.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	print("   render cpu %.1fms gpu %.1fms | script partida %.1fms unidades %.1fms" % [RenderingServer.viewport_get_measured_render_time_cpu(vp), RenderingServer.viewport_get_measured_render_time_gpu(vp), _prof_partida / 1000.0, Unidade.prof / 1000.0])
@@ -303,7 +362,10 @@ func _aplicar_argumentos() -> void:
 				slots.append({"tipo": "humano", "dispositivo": -1 if i == 0 else i - 1, "faccao": fac[i % fac.size()]})
 			else:
 				slots.append({"tipo": "ia", "faccao": fac[i % fac.size()], "dificuldade": 2})
-		config = {"modo": "2v2" if n == 4 else "1v1", "semente": int(args.get("semente", "7")), "slots": slots,
+		var modo := "2v2" if n == 4 else "1v1"
+		if args.has("sobrevivencia"):
+			modo = "sobrevivencia"
+		config = {"modo": modo, "semente": int(args.get("semente", "7")), "slots": slots,
 			"mapa": args.get("mapa", "vale"), "tamanho": args.get("tamanho", "grande"), "qualidade": args.get("qualidade", "media")}
 	_captura = args.get("captura", "")
 	_t_captura = float(args.get("tempo", "5"))
@@ -400,7 +462,13 @@ func _montar_mundo(semente: int) -> void:
 	if tipo_mapa == "aleatorio" or not Mapa.TIPOS.has(tipo_mapa):
 		tipo_mapa = Mapa.ORDEM_TIPOS[absi(semente) % Mapa.ORDEM_TIPOS.size()]
 	var t0 := Time.get_ticks_msec()
-	mapa.gerar(semente, jogadores.size(), dois_contra_dois, tipo_mapa, config.get("tamanho", "grande"))
+	mapa.gerar(semente, jogadores.size(), dois_contra_dois or sobrevivencia != null, tipo_mapa, config.get("tamanho", "grande"))
+	if sobrevivencia:
+		# os dois defensores ficam no sul; a horda vem das clareiras do norte
+		var b1 := mapa.bases[1]
+		mapa.bases[1] = mapa.bases[2]
+		mapa.bases[2] = b1
+		sobrevivencia.configurar_spawns([mapa.bases[2], mapa.bases[3], Vector2i(mapa.largura / 2, 8)])
 	var t1 := Time.get_ticks_msec()
 	mundo.add_child(mapa)
 	if not desligar.has("terreno"):
@@ -410,13 +478,67 @@ func _montar_mundo(semente: int) -> void:
 	ambiente.configurar(self, e, sol, Mapa.TIPOS.get(tipo_mapa, {}).get("bioma", "verde"))
 	_criar_pontes()
 	for m: Array in mapa.minas_geradas:
-		var mina := Mina.new()
-		mundo.add_child(mina)
-		mina.configurar(self, m[0], m[1])
-		registrar(mina)
-		mapa.ocupar(mina, mina.celula, Mina.TAM)
-		minas.append(mina)
+		criar_mina(m[0], m[1])
 	_criar_reliquias()
+
+
+func criar_mina(centro: Vector2i, ouro: int, meteoro := false) -> Mina:
+	var mina := Mina.new()
+	mundo.add_child(mina)
+	mina.configurar(self, centro, ouro, meteoro)
+	registrar(mina)
+	mapa.ocupar(mina, mina.celula, Mina.TAM)
+	minas.append(mina)
+	if not areas.is_empty():
+		for a: AreaJogador in areas:
+			a.mina_mudou()
+	return mina
+
+
+## Tira uma mina do mapa (a do meteoro, quando acaba o tempo).
+func remover_mina(m: Mina) -> void:
+	if not is_instance_valid(m):
+		return
+	m.ouro = 0
+	m.vivo = false
+	minas.erase(m)
+	mapa.liberar(m.celula, Mina.TAM)
+	for a: AreaJogador in areas:
+		a.entidade_morreu(m)
+		a.mina_mudou()
+	m.queue_free()
+
+
+## Cores repetidas (o perfil escolheu a cor de outro): troca a do outro.
+func _ajustar_cores() -> void:
+	var fixos: Array = []
+	for i in jogadores.size():
+		if (config["slots"][i] as Dictionary).has("perfil"):
+			fixos.append(jogadores[i])
+	for j in jogadores:
+		if j in fixos:
+			continue
+		var perto := func(c: Color) -> bool:
+			for o in jogadores:
+				if o != j and (o in fixos or jogadores.find(o) < jogadores.find(j)):
+					if Vector3(o.cor.r - c.r, o.cor.g - c.g, o.cor.b - c.b).length() < 0.3:
+						return true
+			return false
+		if not perto.call(j.cor):
+			continue
+		for c: Color in Perfil.CORES:
+			if not perto.call(c):
+				j.cor = c
+				j.nome = Perfil.NOMES_CORES[Perfil.CORES.find(c)]
+				j.personalizar({})
+				break
+
+
+func humanos_veem() -> bool:
+	for a: AreaJogador in areas:
+		if a.jogador != null:
+			return true
+	return false
 
 
 ## Um Ponte para cada grupo de células de ponte ligadas.
@@ -706,13 +828,19 @@ func motivo_nao_construir(j: Jogador, t: String, celula: Vector2i) -> String:
 	elif inf.get("fosso", false):
 		if mapa.ocupante.has(celula) or not mapa.construivel(celula):
 			return "Só dá para cavar em chão plano livre"
+	elif inf.get("doca", false):
+		if not _cabe_doca(celula, inf["tam"]):
+			return "Precisa de chão livre e sem degrau na margem"
 	elif not mapa.area_livre(celula, inf["tam"], inf["categoria"] != "barreira"):
 		return "Lugar ocupado"
 	if inf.get("extrator", false) and mina_colada(celula, inf["tam"]) == null:
 		return "Precisa ficar colado numa mina"
+	if inf.get("doca", false) and not mapa.agua_vizinha(celula, inf["tam"]):
+		return "Precisa ficar na beira da água"
 	var tam: Vector2i = inf["tam"]
 	var centro := Vector2(celula) + Vector2(tam) * 0.5
-	if not em_alcance_construcao(j, celula, tam):
+	# a doca alcança o dobro: o rio raramente passa colado na base
+	if not em_alcance_construcao(j, celula, tam, Dados.RAIO_CONSTRUCAO if inf.get("doca", false) else 0.0):
 		return "Longe demais da sua base"
 	for u: Unidade in inimigos_em(Vector3(centro.x, 0, centro.y), maxf(tam.x, tam.y) + 1.0, j.time):
 		if not u.eh_estrutura:
@@ -723,13 +851,26 @@ func motivo_nao_construir(j: Jogador, t: String, celula: Vector2i) -> String:
 
 
 ## A pegada fica perto o bastante de algum prédio do jogador (muros não contam)?
-func em_alcance_construcao(j: Jogador, celula: Vector2i, tam: Vector2i) -> bool:
+## A doca aceita a margem inclinada (só não um penhasco).
+func _cabe_doca(celula: Vector2i, tam: Vector2i) -> bool:
+	var h0 := Mapa.altura_celula(celula)
+	for x in tam.x:
+		for z in tam.y:
+			var c := celula + Vector2i(x, z)
+			if mapa.ocupante.has(c) or not mapa.terreno_livre(c) or mapa.tipo_terreno(c) != Mapa.Terreno.GRAMA:
+				return false
+			if absf(Mapa.altura_celula(c) - h0) > Mapa.DEGRAU_MAX:
+				return false
+	return true
+
+
+func em_alcance_construcao(j: Jogador, celula: Vector2i, tam: Vector2i, extra := 0.0) -> bool:
 	var centro := Vector2(celula) + Vector2(tam) * 0.5
 	for e: Estrutura in j.estruturas:
 		if not e.vivo or e.info["categoria"] == "barreira":
 			continue
 		var c2 := Vector2(e.celula) + Vector2(e.tam) * 0.5
-		if centro.distance_to(c2) <= Dados.RAIO_CONSTRUCAO + (e.tam.x + tam.x) * 0.35:
+		if centro.distance_to(c2) <= Dados.RAIO_CONSTRUCAO + extra + (e.tam.x + tam.x) * 0.35:
 			return true
 	return false
 
@@ -742,6 +883,7 @@ func construir(j: Jogador, t: String, celula: Vector2i) -> String:
 	if not j.gastar(custo):
 		return "Ouro insuficiente"
 	criar_estrutura(t, j, celula)
+	estatisticas.construiu(j, t)
 	tocar_som("comprar", Mapa.centro_celula(celula), -8.0)
 	return ""
 
@@ -882,6 +1024,8 @@ func treinar(j: Jogador, t: String) -> String:
 		return "Requer %s" % Dados.nome(Dados.requisito(t), j.faccao)
 	if inf.get("heroi", false) and tem_heroi(j):
 		return "Só um herói por vez"
+	if inf.get("barco", false) and mapa.congelado:
+		return "A água está congelada"
 	var predio := Dados.predio_da_unidade(t)
 	var melhor: Estrutura = null
 	for e: Estrutura in j.estruturas:
@@ -917,7 +1061,7 @@ func _minhas(j: Jogador, lista: Array, tipo_classe: String = "") -> Array:
 		var e := por_nid(int(n))
 		if e == null or not e.vivo or e.jogador != j:
 			continue
-		if tipo_classe == "u" and not e is Unidade:
+		if tipo_classe == "u" and (not e is Unidade or (e as Unidade).a_bordo != null):
 			continue
 		if tipo_classe == "e" and not e is Estrutura:
 			continue
@@ -1019,6 +1163,35 @@ func executar_comando(j: Jogador, c: Array) -> String:
 			definir_formacao(j, _minhas(j, c[1], "u"), int(c[2]))
 		"reconstruir":
 			return reconstruir_ponte(j, por_nid(int(c[1])) as Ponte)
+		"embarcar":  # [nids, barco]
+			var b := por_nid(int(c[2])) as Unidade
+			if b == null or b.jogador != j or not b.barco or not b.vivo:
+				return ""
+			var vagas := b.capacidade_barco() - b.carga_barco.size()
+			if vagas <= 0:
+				return "O barco está cheio"
+			for u: Unidade in _minhas(j, c[1], "u"):
+				if vagas > 0 and u.pode_embarcar():
+					u.mandar_embarcar(b)
+					vagas -= 1
+		"desembarcar":  # [nids de barcos, pos, aqui, atacar]
+			var erro_d := ""
+			var feitos_d := 0
+			for b: Unidade in _minhas(j, c[1], "u"):
+				if not b.barco:
+					continue
+				if bool(c[3]):
+					var r := b.desembarcar(Vector3.INF)
+					if r == "":
+						feitos_d += 1
+					elif erro_d == "":
+						erro_d = r
+				else:
+					b.mandar_desembarcar(c[2], bool(c[4]))
+					feitos_d += 1
+			return "" if feitos_d > 0 else erro_d
+		"comprar":
+			return eventos.comprar(j, String(c[1])) if eventos else ""
 	return ""
 
 
@@ -1214,6 +1387,12 @@ func _processo(delta: float) -> void:
 		_recalcular_canos()
 	if not efeitos_ativos.is_empty():
 		Habilidades.processar(self, delta)
+	if estatisticas:
+		estatisticas.processar(delta)
+	if eventos:
+		eventos.processar(delta)
+	if sobrevivencia:
+		sobrevivencia.processar(delta)
 	if ambiente:
 		ambiente.processar(delta)
 	for j in jogadores:
@@ -1389,7 +1568,8 @@ func ao_morrer(e: Entidade, atacante: Entidade) -> void:
 			j.mortes += 1
 		if atacante is Unidade and is_instance_valid(atacante) and atacante.vivo:
 			(atacante as Unidade).ganhar_abate()
-		var premio: int = e.info.get("recompensa", 0)
+			estatisticas.abate(atacante as Unidade, e)
+		var premio: int = e.get_meta("premio") if e.has_meta("premio") else e.info.get("recompensa", 0)
 		if premio > 0 and atacante != null and is_instance_valid(atacante) and atacante.jogador != null and atacante.jogador != neutros:
 			atacante.jogador.receber_ouro(premio)
 			Efeitos.brilho_cura(self, e.global_position, Color("#ffd23f"))
@@ -1399,6 +1579,7 @@ func ao_morrer(e: Entidade, atacante: Entidade) -> void:
 		if u.info.get("caravana", false) and u.carga > 0 and atacante != null and is_instance_valid(atacante) and atacante.jogador != null:
 			atacante.jogador.receber_ouro(u.carga)
 			atacante.jogador.avisar("Caravana inimiga saqueada: +%d de ouro!" % u.carga, Color("#ffd870"))
+			estatisticas.marcar(atacante.jogador, "saqueador")
 			if j:
 				j.avisar("Uma caravana foi saqueada!", Color("#ff7a5a"))
 		# Corrompidos: o morto pode levantar como Eco
@@ -1462,6 +1643,10 @@ func _checar_eliminacoes() -> void:
 				e.morrer(null)
 			for o in jogadores:
 				o.avisar("%s foi eliminado!" % j.nome, j.cor)
+	if sobrevivencia:
+		if jogadores.all(func(j: Jogador) -> bool: return j.eliminado):
+			_fim_de_jogo(1)
+		return
 	for t in 2:
 		var vivos := 0
 		for j in jogadores:
@@ -1491,6 +1676,11 @@ func hash_estado() -> int:
 
 func _fim_de_jogo(time_vencedor: int) -> void:
 	terminou = true
+	if estatisticas:
+		estatisticas.fim(time_vencedor)
+	if sobrevivencia:
+		sobrevivencia.recorde = Conquistas.registrar_ondas(sobrevivencia.vencidas)
+		print("SOBREVIVÊNCIA: %d ondas vencidas (onda %d)" % [sobrevivencia.vencidas, sobrevivencia.onda])
 	_fim = TelaFim.criar(self, time_vencedor)
 	add_child(_fim)
 	print("FIM: time %d venceu em %.0f s" % [time_vencedor, tempo])

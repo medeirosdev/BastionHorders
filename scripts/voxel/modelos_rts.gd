@@ -139,6 +139,8 @@ static func malha(nome: String) -> ArrayMesh:
 		"gema_visao": m = _gema(Color("#8fe3ff")).construir(true)
 		"gema_velocidade": m = _gema(Color("#9aff8a")).construir(true)
 		"caldeirao": m = _caldeirao().construir(true)
+		"meteorito": m = _meteorito().construir(true)
+		"tenda_mercador": m = _tenda_mercador().construir(true)
 		_:
 			m = ArrayMesh.new()
 	_malhas[nome] = m
@@ -230,6 +232,40 @@ static func _mina(vazia := false) -> VoxelBuilder:
 	v.caixa(Vector3i(8, 0, 11), Vector3i(8, 4, 11), Color("#5a3e26"))
 	v.caixa(Vector3i(4, 4, 11), Vector3i(8, 4, 11), Color("#5a3e26"))
 	v.caixa(Vector3i(5, 0, 10), Vector3i(7, 3, 10), Color("#1a1612"))
+	return v
+
+
+## Mina de meteoro: rocha escura e queimada, com cristais roxos e veias de ouro.
+static func _meteorito() -> VoxelBuilder:
+	var v := VoxelBuilder.new(0.25)
+	v.variacao = 0.14
+	var rocha := Color("#3a3438")
+	v.elipsoide(Vector3(6, 0, 6), Vector3(6.4, 4.5, 6.4), Color("#4a3a30"))  # borda da cratera
+	v.esvaziar(Vector3i(2, 2, 2), Vector3i(10, 6, 10))
+	v.elipsoide(Vector3(6, 2, 6), Vector3(3.6, 3.8, 3.4), rocha)
+	v.veias(Color("#ffcf3a"), 1.2, 7, 0.07, 0.25)
+	v.cristal(Vector3(6, 4, 6), Vector3(0.2, 1, 0.3), 4.5, 1.2, Color("#c070ff"), 2.2)
+	v.cristal(Vector3(4, 3, 7), Vector3(-0.7, 1, 0.2), 3.0, 0.9, Color("#ffd75a"), 1.8)
+	v.cristal(Vector3(8, 3, 5), Vector3(0.7, 1, -0.3), 3.0, 0.9, Color("#c070ff"), 2.0)
+	return v
+
+
+## Tenda listrada do mercador viajante, com caixotes.
+static func _tenda_mercador() -> VoxelBuilder:
+	var v := VoxelBuilder.new(0.2)
+	var lona_a := Color("#c8402a")
+	var lona_b := Color("#efe0b8")
+	for y in 7:
+		var r := 4 - y / 2
+		for x in range(-r, r + 1):
+			for z in range(-3, 4):
+				if absi(x) == r or y == 6:
+					v.por(Vector3i(x, y, z), lona_a if (x + 10) % 2 == 0 else lona_b)
+	v.caixa(Vector3i(0, 7, 0), Vector3i(0, 9, 0), Color("#5a3e26"))
+	v.por(Vector3i(0, 10, 0), Color("#ffd23f"), 1.5)
+	v.caixa(Vector3i(5, 0, -2), Vector3i(7, 2, 0), Color("#8a6a3a"))
+	v.caixa(Vector3i(5, 3, -1), Vector3i(6, 3, 0), Color("#d4a94a"), 0.6)
+	v.caixa(Vector3i(-7, 0, 1), Vector3i(-5, 1, 3), Color("#7a5634"))
 	return v
 
 

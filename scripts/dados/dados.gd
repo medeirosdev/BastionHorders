@@ -36,7 +36,7 @@ const PREDIO_DO_SLOT := {
 	"coletor": "fortaleza", "basico": "quartel", "distancia": "quartel",
 	"pesado": "quartel", "especial": "santuario", "cerco": "oficina",
 	"caravana": "deposito", "batedor": "quartel", "cavalaria": "quartel", "voador": "santuario",
-	"sapador": "oficina", "heroi": "fortaleza",
+	"sapador": "oficina", "heroi": "fortaleza", "barco": "doca",
 }
 const REQUER_DO_SLOT := {"pesado": "ferraria", "cavalaria": "ferraria", "heroi": "santuario"}
 
@@ -252,6 +252,12 @@ const UNIDADES := {
 		"desc": "Vai e volta sozinha entre os seus dois depósitos mais distantes. Quanto mais longe, mais ouro rende. Se for emboscada, o inimigo leva a carga.",
 		"custo": 120, "tempo": 10.0, "pop": 2, "hp": 260, "armadura": "pesada", "vel": 2.7, "visao": 6.0,
 		"caravana": true, "raio": 0.5,
+	},
+	"barco": {
+		"nome": "Barco", "slot": "barco", "modelo": "barco", "escala": 1.0,
+		"desc": "Leva até 8 tropas pela água. Com tropas selecionadas, clique direito no barco para embarcar. Com o barco selecionado, clique direito na margem para desembarcar lá (G desembarca onde está). No inverno fica preso no gelo.",
+		"custo": 110, "tempo": 12.0, "pop": 1, "hp": 380, "armadura": "pesada", "vel": 3.8, "visao": 8.0,
+		"barco": true, "capacidade": 8, "raio": 0.75,
 	},
 	# --- Afogados (5ª facção) ------------------------------------------------------
 	"escafandrista": {
@@ -509,6 +515,11 @@ const ESTRUTURAS := {
 		"categoria": "base", "custo": 160, "tempo": 15.0, "tam": Vector2i(2, 2), "hp": 420, "armadura": "estrutura",
 		"extrator": true, "taxa": 4.0, "requer": "deposito",
 	},
+	"doca": {
+		"nome": "Doca", "desc": "Fica na beira da água e constrói Barcos para levar tropas pelo rio e desembarcar pelo flanco.",
+		"categoria": "base", "custo": 140, "tempo": 14.0, "tam": Vector2i(2, 2), "hp": 480, "armadura": "estrutura",
+		"doca": true, "requer": "quartel",
+	},
 	"ferraria": {
 		"nome": "Ferraria", "desc": "Libera a unidade pesada, a Muralha e torres avançadas.",
 		"categoria": "base", "custo": 160, "tempo": 16.0, "tam": Vector2i(2, 2), "hp": 500, "armadura": "estrutura",
@@ -659,7 +670,7 @@ const ESTRUTURAS := {
 ## Abas da barra lateral. "#unidades" = unidades da facção do jogador;
 ## "#torre" = torre exclusiva da facção.
 const ABAS := [
-	{"nome": "Base", "itens": ["fazenda", "quartel", "deposito", "ferraria", "oficina", "santuario", "casa", "extrator", "cano", "caravana"]},
+	{"nome": "Base", "itens": ["fazenda", "quartel", "deposito", "ferraria", "oficina", "santuario", "casa", "extrator", "cano", "caravana", "doca", "barco"]},
 	{"nome": "Exército", "itens": ["#unidades"]},
 	{"nome": "Muralhas", "itens": ["palicada", "muralha", "portao", "estacas", "fosso", "ponte_levadica", "fosso_estacas", "mina_terrestre"]},
 	{"nome": "Torres", "itens": ["torre_flechas", "torre_balista", "torre_geada", "torre_chamas", "torre_canhao", "torre_raios", "posto_guarda", "torre_reparo", "#torre"]},

@@ -8,6 +8,26 @@ const CICLO := 480.0         # segundos para um dia inteiro
 const INICIO := 0.08         # começa de manhã
 const VISAO_NOITE := 0.65
 
+## Estações: cada uma dura ESTACAO segundos, em ciclo. No inverno dos biomas
+## frios a água congela: rios e fossos viram caminho e os barcos param.
+const ESTACAO := 150.0
+const ESTACOES := ["primavera", "verao", "outono", "inverno"]
+const INFO_ESTACOES := {
+	"primavera": {"nome": "Primavera", "cor": Color("#9ae87a"),
+		"aviso": "Primavera: chove mais e as crianças nascem mais rápido nas casas."},
+	"verao": {"nome": "Verão", "cor": Color("#ffd25a"),
+		"aviso": "Verão: tempestades mais frequentes, sem neve."},
+	"outono": {"nome": "Outono", "cor": Color("#ff9a4a"),
+		"aviso": "Outono, tempo de colheita: os coletores trazem 15% mais ouro."},
+	"inverno": {"nome": "Inverno", "cor": Color("#a8d8ff"),
+		"aviso": "Inverno: neva mais. Logo os rios e fossos vão congelar e dar passagem."},
+}
+## Chances de cada clima quando o tempo está limpo, por estação [chuva, neve, tempestade].
+const CHANCES_CLIMA := {
+	"primavera": [0.45, 0.05, 0.12], "verao": [0.2, 0.0, 0.3],
+	"outono": [0.35, 0.1, 0.15], "inverno": [0.1, 0.55, 0.08],
+}
+
 ## Clima: efeito no jogo e nome para o aviso.
 const CLIMAS := {
 	"limpo": {"nome": "Tempo limpo", "aviso": "O tempo abriu."},
@@ -33,6 +53,14 @@ var _cor_fundo: Color
 var _cor_neblina: Color
 var _cor_ambiente: Color
 var _inicio := INICIO
+var estacao := "primavera"
+var _desloc_estacao := 0.0
+var _avisou_degelo := false
+var _gelo := 0.0
+var _gelo_base := 0.0
+var _neve := 0.0
+var _outono := 0.0
+var _molhado := 0.0
 
 
 func configurar(p: Partida, e: Environment, s: DirectionalLight3D, bioma: String) -> void:
@@ -44,13 +72,45 @@ func configurar(p: Partida, e: Environment, s: DirectionalLight3D, bioma: String
 	_cor_neblina = e.fog_light_color
 	_cor_ambiente = e.ambient_light_color
 	_t_clima = 140.0 + partida.rng.randf() * 80.0
-	# testes: --hora=0.75 (0 amanhecer, 0.8 noite) e --clima=chuva|neve|tempestade
+	_gelo_base = 1.0 if bioma == "neve" else 0.0
+	_gelo = _gelo_base
+	# testes: --hora=0.75 (0 amanhecer, 0.8 noite), --clima=chuva|neve|tempestade
+	# e --estacao=inverno (começa nela; --estacao=inverno+ já com o gelo)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hora="):
 			_inicio = float(a.split("=")[1])
 		elif a.begins_with("--clima="):
 			clima = a.split("=")[1]
 			_t_clima = 9999.0
+		elif a.begins_with("--estacao="):
+			var nome := a.split("=")[1]
+			_desloc_estacao = maxf(0, ESTACOES.find(nome.trim_suffix("+"))) * ESTACAO + (20.0 if nome.ends_with("+") else 0.0)
+	estacao = ESTACOES[indice_estacao()]
+	RenderingServer.global_shader_parameter_set("neve_chao", 0.0)
+	RenderingServer.global_shader_parameter_set("tinta_outono", 0.0)
+	RenderingServer.global_shader_parameter_set("molhado", 0.0)
+
+
+func indice_estacao() -> int:
+	return int((partida.tempo + _desloc_estacao) / ESTACAO) % ESTACOES.size()
+
+
+## Segundos desde o começo da estação atual.
+func tempo_na_estacao() -> float:
+	return fposmod(partida.tempo + _desloc_estacao, ESTACAO)
+
+
+func nome_estacao() -> String:
+	return INFO_ESTACOES[estacao]["nome"]
+
+
+func frio() -> bool:
+	return _bioma not in ["deserto", "tropical"]
+
+
+## Outono: a colheita rende mais.
+func mult_coleta() -> float:
+	return 1.15 if estacao == "outono" else 1.0
 
 
 ## 0..1 dentro do dia (0 = amanhecer).
@@ -98,6 +158,7 @@ func texto_hora() -> String:
 # --- Passo (lógica) ----------------------------------------------------------------
 
 func processar(delta: float) -> void:
+	_estacoes()
 	var era_noite := noite
 	noite = luz() < 0.35
 	if noite != era_noite:
@@ -115,15 +176,43 @@ func processar(delta: float) -> void:
 	_visual(delta)
 
 
+func _estacoes() -> void:
+	var nova: String = ESTACOES[indice_estacao()]
+	if nova != estacao:
+		estacao = nova
+		_avisou_degelo = false
+		_avisar(INFO_ESTACOES[estacao]["aviso"], INFO_ESTACOES[estacao]["cor"])
+		_t_clima = minf(_t_clima, 12.0 + partida.rng.randf() * 20.0)  # o tempo muda logo
+	if not frio():
+		return
+	var t := tempo_na_estacao()
+	if estacao == "inverno" and not partida.mapa.congelado and t >= 15.0:
+		partida.mapa.congelar(true)
+		_avisar("O gelo fechou os rios e fossos: dá para atravessar a pé! Barcos ficam presos.", Color("#bfe6ff"))
+	elif estacao == "inverno" and partida.mapa.congelado and t >= ESTACAO - 15.0 and not _avisou_degelo:
+		_avisou_degelo = true
+		_avisar("O gelo está rachando! Saiam de cima dos rios.", Color("#ffb08a"))
+	elif estacao != "inverno" and partida.mapa.congelado:
+		var no_gelo: Array = []
+		for u: Unidade in partida.unidades:
+			if u.vivo and not u.voa and not u.barco and partida.mapa.eh_gelo(Mapa.celula_de(u.global_position)):
+				no_gelo.append(u)
+		partida.mapa.congelar(false)
+		for u: Unidade in no_gelo:
+			u.receber_dano(u.hp_max * 0.25, "magico", null)
+		_avisar("O gelo derreteu: a água voltou." + (" %d tropas caíram na água gelada!" % no_gelo.size() if not no_gelo.is_empty() else ""), Color("#a8e0ff"))
+
+
 func _trocar_clima() -> void:
 	var r := partida.rng.randf()
 	var novo := "limpo"
 	if clima == "limpo":
-		if r < 0.4:
+		var ch: Array = CHANCES_CLIMA[estacao]
+		if r < ch[0]:
 			novo = "chuva"
-		elif r < 0.65:
+		elif r < ch[0] + ch[1]:
 			novo = "neve"
-		elif r < 0.85:
+		elif r < ch[0] + ch[1] + ch[2]:
 			novo = "tempestade"
 	# sem neve no deserto e nos trópicos: vira chuva
 	if novo == "neve" and _bioma in ["deserto", "tropical"]:
@@ -191,6 +280,23 @@ func _visual(delta: float) -> void:
 	if _clima_visual != clima:
 		_clima_visual = clima
 		_refazer_particulas()
+	# estações: neve acumulando, folhas de outono, chão molhado e o gelo da água
+	var alvo_neve := 0.0
+	if clima == "neve":
+		alvo_neve = 0.8
+	elif estacao == "inverno" and frio():
+		alvo_neve = 0.45
+	_neve = move_toward(_neve, alvo_neve, delta * (0.02 if alvo_neve > _neve else 0.012))
+	_outono = move_toward(_outono, 0.75 if estacao == "outono" else 0.0, delta * 0.02)
+	_molhado = move_toward(_molhado, 1.0 if clima in ["chuva", "tempestade"] else 0.0, delta * (0.08 if clima != "limpo" else 0.03))
+	RenderingServer.global_shader_parameter_set("neve_chao", _neve)
+	RenderingServer.global_shader_parameter_set("tinta_outono", _outono)
+	RenderingServer.global_shader_parameter_set("molhado", _molhado)
+	var alvo_gelo := 1.0 if partida.mapa.congelado else _gelo_base
+	if absf(_gelo - alvo_gelo) > 0.001:
+		_gelo = move_toward(_gelo, alvo_gelo, delta * 0.25)
+		if partida.mapa._mat_agua:
+			partida.mapa._mat_agua.set_shader_parameter("gelo", _gelo)
 	for par: Array in _particulas:
 		var gp: GPUParticles3D = par[0]
 		var a: AreaJogador = par[1]

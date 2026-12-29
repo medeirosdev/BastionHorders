@@ -9,7 +9,7 @@ const S := 0.1
 const MODELOS := ["aldeao", "lanceiro", "arqueiro", "guardiao", "clerigo", "catapulta",
 	"goblin_carrinho", "goblin_estilingue", "goblin_bomba", "civil_a", "civil_b",
 	"batedor", "cavaleiro", "balao", "sapador", "heroi_humano",
-	"goblin_javali", "girocoptero", "goblin_sapador", "chefe_goblin"]
+	"goblin_javali", "girocoptero", "goblin_sapador", "chefe_goblin", "barco"]
 
 
 static func existe(nome: String) -> bool:
@@ -38,6 +38,7 @@ static func builder(nome: String, cor: Color) -> VoxelBuilder:
 		"girocoptero": return girocoptero(cor)
 		"goblin_sapador": return goblin_sapador(cor)
 		"chefe_goblin": return chefe_goblin(cor)
+		"barco": return barco(cor)
 	return null
 
 
@@ -66,6 +67,9 @@ static func configurar(rig: RigVoxel, nome: String) -> void:
 		"balao", "girocoptero":
 			rig.locomocao = RigVoxel.Locomocao.FLUTUANTE
 			rig.estilo_morte = RigVoxel.Morte.EXPLODIR
+		"barco":
+			rig.locomocao = RigVoxel.Locomocao.FLUTUANTE
+			rig.estilo_morte = RigVoxel.Morte.DESMORONAR
 		"heroi_humano", "chefe_goblin":
 			rig.velocidade = 1.05
 			rig.cor_magia = Color("#ffd870")
@@ -434,6 +438,42 @@ static func balao(cor: Color) -> VoxelBuilder:
 					v.por(Vector3i(x, y, z), faixa)
 	v.caixa(Vector3i(-4, 31, -4), Vector3i(3, 31, 3), cor.darkened(0.3))
 	v.por(Vector3i(0, 14, 0), Color("#ffb02e"), 3.0)  # chama do queimador
+	return v
+
+
+## Barco: casco de tábuas, bancos, mastro e vela listrada na cor do dono.
+static func barco(cor: Color) -> VoxelBuilder:
+	var v := VoxelBuilder.new(S)
+	var mad := Color("#7a5634")
+	var mad_esc := Color("#553a24")
+	v.parte("corpo", Vector3(0, 2, 0))
+	for z in range(-10, 11):
+		var k := absf(z) / 10.0
+		var meia := roundi(4.5 - k * k * 4.0)
+		for x in range(-meia, meia + 1):
+			v.por(Vector3i(x, 0, z), mad_esc)
+		var alto := 3 if absi(z) < 9 else 4
+		for y in range(1, alto + 1):
+			var c := mad if y % 2 == 1 else mad_esc
+			v.por(Vector3i(-meia, y, z), c)
+			v.por(Vector3i(meia, y, z), c)
+		if absi(z) >= 9:
+			for x in range(-meia, meia + 1):
+				for y in range(1, alto + 1):
+					v.por(Vector3i(x, y, z), mad)
+	v.caixa(Vector3i(-4, 3, -1), Vector3i(4, 3, -1), cor.darkened(0.15))  # faixa no casco
+	for z in [-5, 3, 6]:
+		v.caixa(Vector3i(-3, 2, z), Vector3i(3, 2, z), mad.lightened(0.12))
+	v.por(Vector3i(0, 5, 10), Color("#d4a94a"), 0.6)  # figura de proa
+	v.por(Vector3i(0, 4, -10), Color("#ffd23f"), 2.5)  # lanterna da popa
+	v.parte("mastro", Vector3(0, 3, 0), "corpo")
+	v.caixa(Vector3i(0, 1, 0), Vector3i(0, 19, 0), mad_esc)
+	v.caixa(Vector3i(-6, 17, 1), Vector3i(6, 17, 1), mad)
+	for y in range(7, 17):
+		var larg := 5 if y > 9 else 4
+		for x in range(-larg, larg + 1):
+			v.por(Vector3i(x, y, 1), cor if (y / 2) % 2 == 0 else Color("#efe6d2"))
+	v.por(Vector3i(0, 20, 0), cor, 0.5)
 	return v
 
 

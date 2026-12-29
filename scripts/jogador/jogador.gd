@@ -2,7 +2,7 @@ class_name Jogador
 extends RefCounted
 ## Estado de um jogador: facção, ouro, população, o que ele tem em campo.
 
-signal mensagem(texto: String, cor: Color)
+signal mensagem(texto: String, cor: Color, pos: Vector3)
 
 var idx := 0
 var time := 0
@@ -31,14 +31,32 @@ var mult_vel := 1.0
 var _resto_ouro := 0.0
 ## Poder global da facção: segundos até poder usar de novo.
 var t_poder := 90.0
+## Estandarte (perfil do jogador ou um padrão pela cor).
+var estandarte: ImageTexture
+var _fundo := 0
+var _emblema := 0
 
 
 func _init(i: int, t: int, f: String) -> void:
 	idx = i
 	time = t
 	faccao = f
-	cor = Dados.CORES[i]
-	nome = Dados.NOMES_COR[i]
+	cor = Dados.CORES[i % Dados.CORES.size()]
+	nome = Dados.NOMES_COR[i % Dados.NOMES_COR.size()]
+	_fundo = i % Perfil.FUNDOS.size()
+	_emblema = (i * 3) % Perfil.EMBLEMAS.size()
+	estandarte = Perfil.estandarte(cor, _fundo, _emblema)
+
+
+## Personalização do slot (perfil): cor, estandarte e nome.
+func personalizar(d: Dictionary) -> void:
+	if d.has("cor"):
+		cor = Color(str(d["cor"]))
+	_fundo = int(d.get("fundo", _fundo))
+	_emblema = int(d.get("emblema", _emblema))
+	if str(d.get("nome", "")).strip_edges() != "":
+		nome = str(d["nome"]).strip_edges().substr(0, 16)
+	estandarte = Perfil.estandarte(cor, _fundo, _emblema)
 
 
 func pode_pagar(custo: int) -> bool:
@@ -98,14 +116,15 @@ func recalcular_pop_max() -> void:
 	pop_max = mini(total, Dados.POP_MAXIMA)
 
 
-func avisar(texto: String, c := Color("#e9dfc8")) -> void:
-	mensagem.emit(texto, c)
+## Mensagem na tela do jogador; com `pos`, vira um alerta no minimapa (Espaço vai até lá).
+func avisar(texto: String, c := Color("#e9dfc8"), pos := Vector3.INF) -> void:
+	mensagem.emit(texto, c, pos)
 
 
-func avisar_ataque(tempo: float) -> void:
+func avisar_ataque(tempo: float, pos := Vector3.INF) -> void:
 	if tempo - _t_msg_ataque > 15.0:
 		_t_msg_ataque = tempo
-		avisar("Sua base está sob ataque!", Color("#ff6a4a"))
+		avisar("Sua base está sob ataque!", Color("#ff6a4a"), pos)
 		if humano:
 			Som.tocar("alerta", null, -4.0)
 

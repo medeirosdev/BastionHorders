@@ -9,7 +9,7 @@ extends Control
 ##   Ctrl/Alt + botão do meio (ou Ctrl + WASD/setas): girar e inclinar · Home: câmera padrão
 ##   F3: mostrar FPS
 ##   R: atacar-mover · F: parar · G: esvaziar torre/muralha · Del: demolir
-##   Espaço: base · Q: todo o exército · E: coletores parados
+##   Espaço: último alerta (ou a base) · H: base · Q: todo o exército · E: coletores parados
 ##   Tab/F1-F4: abas · Z X C V B N M , . : itens da aba · Ctrl+1-9 / 1-9: grupos
 ## Controle:
 ##   Analógico esq: cursor · dir: câmera · A: selecionar/construir (segure = caixa/linha)
@@ -79,6 +79,12 @@ var _a_ini := Vector2.ZERO
 ## Mira de habilidade/poder: {"tipo": "hab"|"poder", "i": int, "u": Unidade, "raio": float}
 var _mira: Dictionary = {}
 var _anel_mira: MeshInstance3D
+## Alertas com lugar: pings no minimapa e Espaço pula para o último.
+var _pings: Array = []  # [{"pos": Vector3, "cor": Color, "t": float}]
+var _ultimo_alerta := Vector3.INF
+var _t_alerta := -100.0
+var _hist_ouro: Array = []  # [tempo, ouro coletado] do último minuto
+var _t_hist := 0.0
 const NOMES_FORMACAO := ["Livre", "Linha", "Cunha", "Quadrado"]
 const DESC_FORMACAO := ["Sem formação.", "Linha larga: +15% de dano.", "Cunha em V: +15% de velocidade.", "Quadrado fechado: 25% menos dano recebido, um pouco mais lento."]
 
@@ -181,10 +187,22 @@ func foco_mundo() -> Vector3:
 	return foco
 
 
-func _nova_mensagem(texto: String, cor: Color) -> void:
-	mensagens.append({"texto": texto, "cor": cor, "t": 4.5})
-	if mensagens.size() > 4:
+func _nova_mensagem(texto: String, cor: Color, pos := Vector3.INF) -> void:
+	for m in mensagens:
+		if m["texto"] == texto:
+			m["t"] = 5.5  # repetida: só renova
+			return
+	mensagens.append({"texto": texto, "cor": cor, "t": 5.5, "pos": pos})
+	if mensagens.size() > 5:
 		mensagens.pop_front()
+	if pos != Vector3.INF:
+		_pings.append({"pos": pos, "cor": cor, "t": 4.0})
+		_ultimo_alerta = pos
+		_t_alerta = partida.tempo
+
+
+func mina_mudou() -> void:
+	_grade_chave = ""
 
 
 func avisar(texto: String, cor := Color("#ffcf6a")) -> void:
@@ -242,10 +260,21 @@ func _process(delta: float) -> void:
 	for m in mensagens:
 		m["t"] -= delta
 	mensagens = mensagens.filter(func(m: Dictionary) -> bool: return m["t"] > 0.0)
+	for pg in _pings:
+		pg["t"] -= delta
+	_pings = _pings.filter(func(pg: Dictionary) -> bool: return pg["t"] > 0.0)
+	if jogador:
+		_t_hist -= delta
+		if _t_hist <= 0.0:
+			_t_hist = 1.0
+			_hist_ouro.append([partida.tempo, jogador.ouro_coletado])
+			while _hist_ouro.size() > 2 and partida.tempo - float(_hist_ouro[0][0]) > 60.0:
+				_hist_ouro.pop_front()
 	if not pausado:
 		_entrada_continua(delta)
 	_atualizar_camera()
-	selecao = selecao.filter(func(e: Entidade) -> bool: return is_instance_valid(e) and (e.vivo or e is Ponte))
+	selecao = selecao.filter(func(e: Entidade) -> bool: return is_instance_valid(e) and (e.vivo or e is Ponte) \
+		and not (e is Unidade and (e as Unidade).a_bordo != null))
 	_atualizar_fantasma()
 	_atualizar_mira()
 	_atualizar_grade()
@@ -425,6 +454,12 @@ func _tecla(e: InputEventKey) -> void:
 		KEY_DELETE:
 			_demolir()
 		KEY_SPACE:
+			if _ultimo_alerta != Vector3.INF and partida.tempo - _t_alerta < 12.0:
+				foco = Vector3(_ultimo_alerta.x, foco.y, _ultimo_alerta.z)
+				_ultimo_alerta = Vector3.INF
+			else:
+				_centralizar_base()
+		KEY_H:
 			_centralizar_base()
 		KEY_Q:
 			_selecionar_exercito(false)
@@ -545,6 +580,15 @@ func _primario_pressionado(p: Vector2, shift: bool, duplo: bool) -> void:
 	if _r.get("poder", Rect2()).has_point(p):
 		_mirar_poder()
 		return
+	if _r.get("ociosos", Rect2()).has_point(p):
+		_selecionar_coletores_parados()
+		return
+	for k in _r.get("grupos", {}):
+		if (_r["grupos"][k] as Rect2).has_point(p):
+			_selecionar((grupos[k] as Array).filter(func(x) -> bool: return is_instance_valid(x) and x.vivo), shift)
+			if duplo and not selecao.is_empty():
+				foco = selecao[0].global_position
+			return
 	if modo == "mirar":
 		if _na_vista(p) or _r.get("minimapa", Rect2()).has_point(p):
 			var alvo_m := _minimapa_para_mundo(p) if _r.get("minimapa", Rect2()).has_point(p) else chao(p)
@@ -578,7 +622,7 @@ func _primario_pressionado(p: Vector2, shift: bool, duplo: bool) -> void:
 		if e != null and e.jogador == jogador and e is Unidade:
 			var mesmos: Array = []
 			for u: Unidade in jogador.unidades:
-				if u.vivo and u.tipo == e.tipo and _na_tela(u.global_position):
+				if u.vivo and u.a_bordo == null and u.tipo == e.tipo and _na_tela(u.global_position):
 					mesmos.append(u)
 			_selecionar(mesmos, shift)
 			return
@@ -613,7 +657,7 @@ func _primario_solto(p: Vector2, shift: bool) -> void:
 	var r := Rect2(_caixa_ini, p - _caixa_ini).abs()
 	var lista: Array = []
 	for u: Unidade in jogador.unidades:
-		if u.vivo and r.has_point(camera.unproject_position(u.centro())) and not camera.is_position_behind(u.global_position):
+		if u.vivo and u.a_bordo == null and r.has_point(camera.unproject_position(u.centro())) and not camera.is_position_behind(u.global_position):
 			lista.append(u)
 	if lista.is_empty():
 		for e: Estrutura in jogador.estruturas:
@@ -668,6 +712,10 @@ func entidade_em(p: Vector2) -> Entidade:
 			melhor = e
 	if melhor != null:
 		return melhor
+	if partida.eventos and partida.eventos.mercador:
+		var mc := partida.eventos.mercador
+		if camera.unproject_position(mc.centro()).distance_to(p) < 34.0 * escala:
+			return mc
 	var c := Mapa.celula_de(g)
 	var pt := partida.ponte_em(c)
 	if pt != null:
@@ -699,6 +747,38 @@ func comando(p: Vector2, atacar_mover: bool) -> void:
 	if alvo is Ponte and (not atacar_mover or (alvo as Ponte).destruida):
 		alvo = null  # botão direito na ponte = andar; atacar a ponte só com R (ataque)
 	var unidades := _unidades_sel()
+	var barcos := unidades.filter(func(u: Unidade) -> bool: return u.barco)
+	if not barcos.is_empty():
+		unidades = unidades.filter(func(u: Unidade) -> bool: return not u.barco)
+		var cel := Mapa.celula_de(g)
+		if partida.mapa.navegavel(cel) or partida.mapa.congelado:
+			for i in barcos.size():
+				var off := Vector3((i % 3) - 1, 0, (i / 3) - 1) * 1.6 if barcos.size() > 1 else Vector3.ZERO
+				partida.cmd(jogador, ["ir", [(barcos[i] as Unidade).nid], g + off, false])
+			Efeitos.marcador(partida, g, Color("#8fe3ff"), Partida.camada_privada(jogador.idx))
+		else:
+			var com_carga := barcos.filter(func(b: Unidade) -> bool: return not b.carga_barco.is_empty())
+			if not com_carga.is_empty():
+				partida.cmd(jogador, ["desembarcar", partida.nids(com_carga), g, false, atacar_mover or true])
+				Efeitos.marcador(partida, g, Color("#ffb86a"), Partida.camada_privada(jogador.idx))
+				avisar("Barco indo desembarcar na margem.", Color("#a8e0ff"))
+			else:
+				var c2 := partida.mapa.margem_para_barco(cel, 10)
+				if c2.x >= 0:
+					for b: Unidade in barcos:
+						partida.cmd(jogador, ["ir", [b.nid], Mapa.centro_celula(c2), false])
+		Som.ui("mover")
+		if unidades.is_empty():
+			return
+	if alvo is Unidade and alvo.jogador == jogador and (alvo as Unidade).barco and not unidades.is_empty():
+		var b2 := alvo as Unidade
+		var erro_b := partida.cmd(jogador, ["embarcar", partida.nids(unidades), b2.nid])
+		if erro_b != "":
+			avisar(erro_b)
+		else:
+			Efeitos.marcador(partida, b2.global_position, Color("#8fe3ff"), Partida.camada_privada(jogador.idx))
+			Som.ui("ok")
+		return
 	var produtores := selecao.filter(func(e) -> bool: return e is Estrutura and e.jogador == jogador and e.produz())
 	if unidades.is_empty():
 		if not produtores.is_empty():
@@ -737,6 +817,12 @@ func _formacao(unidades: Array, g: Vector3, atacar_mover: bool) -> void:
 
 
 func _esvaziar() -> bool:
+	var barcos := _unidades_sel().filter(func(u: Unidade) -> bool: return u.barco and not u.carga_barco.is_empty())
+	if not barcos.is_empty():
+		var r := partida.cmd(jogador, ["desembarcar", partida.nids(barcos), Vector3.ZERO, true, false])
+		if r != "":
+			avisar(r)
+		return true
 	var ests: Array = selecao.filter(func(e) -> bool: return e is Estrutura and e.jogador == jogador and not (e as Estrutura).guarnicao.is_empty())
 	var us: Array = _unidades_sel().filter(func(u) -> bool: return (u as Unidade).guarnicao != null)
 	if ests.is_empty() and us.is_empty():
@@ -759,7 +845,7 @@ func _centralizar_base() -> void:
 func _selecionar_exercito(so_tela: bool) -> void:
 	var lista: Array = []
 	for u: Unidade in jogador.unidades:
-		if u.vivo and not u.eh_coletor() and u.guarnicao == null and (not so_tela or _na_tela(u.global_position)):
+		if u.vivo and not u.eh_coletor() and u.guarnicao == null and u.a_bordo == null and not u.barco and (not so_tela or _na_tela(u.global_position)):
 			lista.append(u)
 	_selecionar(lista, false)
 	if not lista.is_empty():
@@ -811,6 +897,25 @@ func _acoes() -> Array:
 						avisar(r)
 					else:
 						Som.ui("ok")})
+		return res
+	if e is Mercador:
+		var mc := e as Mercador
+		for item: String in Mercador.ORDEM:
+			var inf: Dictionary = Mercador.ITENS[item]
+			var k := item
+			var motivo := mc.motivo_nao_comprar(jogador, item)
+			res.append({"nome": inf["nome"], "custo": int(inf["custo"]),
+				"desc": inf["desc"] + ("\n" + motivo if motivo != "" and motivo != "Ouro insuficiente" else ""),
+				"cb": func() -> void: _cmd_todos(["comprar", k])})
+		return res
+	if e is Unidade and e.jogador == jogador and (e as Unidade).barco:
+		var bs := _unidades_sel().filter(func(u: Unidade) -> bool: return u.barco)
+		res.append({"nome": "Desembarcar aqui", "custo": 0,
+			"desc": "Põe as tropas na margem ao lado (G). Clique direito na margem: o barco vai até lá e desembarca.",
+			"cb": func() -> void:
+				var r := partida.cmd(jogador, ["desembarcar", partida.nids(bs), Vector3.ZERO, true, false])
+				if r != "":
+					avisar(r)})
 		return res
 	if e is Unidade and e.jogador == jogador:
 		var f := (e as Unidade).formacao
@@ -1320,7 +1425,7 @@ func _layout_hud() -> void:
 	var fim_itens := y + 6 * (at + 6.0 * s)
 	_r["dica"] = Rect2(lat.position.x + pad, fim_itens + 4.0 * s, larg_lat - pad * 2.0, size.y - fim_itens - 16.0 * s)
 	_r["painel"] = Rect2(12.0 * s, size.y - 126.0 * s, minf(540.0 * s, lat.position.x - 24.0 * s), 114.0 * s)
-	_r["topo"] = Rect2(12.0 * s, 10.0 * s, minf(470.0 * s, lat.position.x - 24.0 * s), 42.0 * s)
+	_r["topo"] = Rect2(12.0 * s, 10.0 * s, minf(600.0 * s, lat.position.x * 0.5 - 150.0 * s), 46.0 * s)
 
 
 func _item_em(p: Vector2) -> int:
@@ -1368,10 +1473,16 @@ func _desenhar_hud() -> void:
 	_desenhar_topo(fac)
 	var amb := ""
 	if partida.ambiente:
-		amb = "   ·   " + partida.ambiente.texto_hora()
+		amb = "   ·   " + partida.ambiente.texto_hora() + " · " + partida.ambiente.nome_estacao()
 		if partida.ambiente.clima != "limpo":
 			amb += " · " + Ambiente.CLIMAS[partida.ambiente.clima]["nome"]
-	_pilula_tempo(Vector2(lat.position.x * 0.5 + 160 * s, 31 * s), _tempo_txt() + amb + ("   ·   %d FPS" % Engine.get_frames_per_second() if _mostrar_fps else ""))
+		if partida.mapa.congelado:
+			amb += " · Rios congelados"
+	var cp := Vector2(maxf(lat.position.x * 0.5 + 120 * s, (_r["topo"] as Rect2).end.x + 190 * s), 33 * s)
+	_pilula_tempo(cp, _tempo_txt() + amb + ("   ·   %d FPS" % Engine.get_frames_per_second() if _mostrar_fps else ""))
+	if partida.sobrevivencia and not partida.terminou:
+		_etiqueta_central(Vector2(cp.x, 70 * s), partida.sobrevivencia.texto_hud(), Color("#ff9a8a"))
+	_desenhar_grupos()
 
 	# lateral
 	c.draw_rect(lat, Color(0.035, 0.042, 0.058, 0.94))
@@ -1385,6 +1496,7 @@ func _desenhar_hud() -> void:
 	if partida.nevoa and partida.nevoa.textura.has(jogador.time):
 		c.draw_texture_rect(partida.nevoa.textura[jogador.time], mm, false, Color(0.05, 0.06, 0.09, 0.92))
 	_desenhar_moldura_camera(mm)
+	_desenhar_pings(mm)
 
 	# abas
 	var abas: Array = _r["abas"]
@@ -1442,21 +1554,101 @@ func _desenhar_topo(fac: Dictionary) -> void:
 	var r: Rect2 = _r["topo"]
 	_caixa(r, "topo", FUNDO, Color(OURO_ESCURO, 0.9), 1, 8, 12)
 	camada.draw_rect(Rect2(r.position + Vector2(8 * s, r.size.y - 2 * s), Vector2(r.size.x - 16 * s, 2 * s)), Color(jogador.cor, 0.85))
-	var y := r.position.y + r.size.y * 0.66
-	var x := r.position.x + 14 * s
-	# brasão (losango com a cor do jogador)
-	var cb := Vector2(x + 8 * s, r.position.y + r.size.y * 0.5)
-	camada.draw_colored_polygon(PackedVector2Array([cb + Vector2(0, -9) * s, cb + Vector2(8, 0) * s, cb + Vector2(0, 9) * s, cb + Vector2(-8, 0) * s]), jogador.cor)
-	camada.draw_polyline(PackedVector2Array([cb + Vector2(0, -9) * s, cb + Vector2(8, 0) * s, cb + Vector2(0, 9) * s, cb + Vector2(-8, 0) * s, cb + Vector2(0, -9) * s]), OURO, 1.2)
-	x += 24 * s
-	_texto(Vector2(x, y), jogador.nome, 16, (fac["cor_ui"] as Color).lightened(0.2), _f_forte)
-	x += 112 * s
-	_icone_moeda(Vector2(x, r.position.y + r.size.y * 0.5), 9 * s)
-	_texto(Vector2(x + 15 * s, y), str(jogador.ouro), 19, Color("#ffd870"), _f_forte)
-	x += 112 * s
+	var meio := r.position.y + r.size.y * 0.5
+	var y := r.position.y + r.size.y * 0.64
+	var x := r.position.x + 10 * s
+	# estandarte do jogador
+	if jogador.estandarte:
+		var alt_b := r.size.y + 14 * s
+		camada.draw_texture_rect(jogador.estandarte, Rect2(Vector2(x, r.position.y - 2 * s), Vector2(alt_b * 0.75, alt_b)), false)
+		x += alt_b * 0.75 + 8 * s
+	_texto(Vector2(x, y), jogador.nome, 16, (fac["cor_ui"] as Color).lightened(0.2), _f_forte, 96 * s)
+	x += minf(96 * s, _f_forte.get_string_size(jogador.nome, HORIZONTAL_ALIGNMENT_LEFT, -1, int(16 * s)).x) + 16 * s
+	# ouro e renda do último minuto
+	_icone_moeda(Vector2(x + 8 * s, meio), 9 * s)
+	_texto(Vector2(x + 22 * s, y), str(jogador.ouro), 19, Color("#ffd870"), _f_forte)
+	var renda := 0
+	if _hist_ouro.size() >= 2:
+		var dt := maxf(1.0, partida.tempo - float(_hist_ouro[0][0]))
+		renda = roundi((jogador.ouro_coletado - int(_hist_ouro[0][1])) * 60.0 / dt)
+	var lo := _f_forte.get_string_size(str(jogador.ouro), HORIZONTAL_ALIGNMENT_LEFT, -1, int(19 * s)).x
+	var txt_renda := "+%d/min" % renda
+	_texto(Vector2(x + 26 * s + lo, y - 1 * s), txt_renda, 11, Color("#c8b070"), _f_forte)
+	x += maxf(120 * s, 26 * s + lo + _f_forte.get_string_size(txt_renda, HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * s)).x + 14 * s)
+	# população
 	var cheio := jogador.pop >= jogador.pop_max
-	_icone_pop(Vector2(x, r.position.y + r.size.y * 0.5), 9 * s, Color("#ff7a5a") if cheio else Color("#a8d0ff"))
-	_texto(Vector2(x + 15 * s, y), "%d / %d" % [jogador.pop, jogador.pop_max], 19, Color("#ff8a6a") if cheio else TINTA, _f_forte)
+	_icone_pop(Vector2(x + 8 * s, meio), 9 * s, Color("#ff7a5a") if cheio else Color("#a8d0ff"))
+	_texto(Vector2(x + 22 * s, y), "%d / %d" % [jogador.pop, jogador.pop_max], 19, Color("#ff8a6a") if cheio else TINTA, _f_forte)
+	x += 98 * s
+	# exército
+	var ex := Estatisticas.exercito(jogador)
+	_icone_espada(Vector2(x + 8 * s, meio), 9 * s, Color("#e0a890"))
+	_texto(Vector2(x + 22 * s, y), str(ex), 19, TINTA, _f_forte)
+	x += 62 * s
+	# coletores parados (clique ou E)
+	var parados := 0
+	for u: Unidade in jogador.unidades:
+		if u.vivo and u.eh_coletor() and u.ordem != Unidade.Ordem.COLETAR:
+			parados += 1
+	var ro := Rect2(Vector2(x, r.position.y + 7 * s), Vector2(r.end.x - x - 8 * s, r.size.y - 14 * s))
+	_r["ociosos"] = ro if parados > 0 else Rect2()
+	if parados > 0 and ro.size.x > 30 * s:
+		var pisca := 0.55 + 0.45 * sin(partida.tempo * 4.0)
+		var sob := ro.has_point(cursor)
+		_caixa(ro, "ociosos_%s" % sob, Color(0.35, 0.22, 0.05, 0.6 + 0.3 * pisca), Color(OURO, 0.5 + 0.5 * pisca), 1, 6)
+		_texto(Vector2(ro.position.x, ro.position.y + ro.size.y * 0.72), "%d parado%s (E)" % [parados, "s" if parados > 1 else ""], 12, Color("#ffe6a0"), _f_forte, ro.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _icone_espada(centro: Vector2, r: float, cor: Color) -> void:
+	camada.draw_line(centro + Vector2(-r * 0.75, r * 0.75), centro + Vector2(r * 0.75, -r * 0.75), cor, maxf(1.5, r * 0.28))
+	camada.draw_line(centro + Vector2(-r * 0.75, -r * 0.1), centro + Vector2(-r * 0.1, r * 0.75), cor, maxf(1.5, r * 0.25))
+	camada.draw_circle(centro + Vector2(-r * 0.8, r * 0.8), r * 0.18, cor)
+
+
+## Grupos de controle salvos (Ctrl+1–9): botões pequenos embaixo do topo.
+func _desenhar_grupos() -> void:
+	var s := escala
+	var r: Rect2 = _r["topo"]
+	var rects := {}
+	var x := r.position.x
+	var y := r.end.y + 8 * s
+	for k in range(1, 10):
+		if not grupos.has(k):
+			continue
+		var vivos := (grupos[k] as Array).filter(func(e) -> bool: return is_instance_valid(e) and e.vivo)
+		if vivos.is_empty():
+			continue
+		var rg := Rect2(Vector2(x, y), Vector2(52 * s, 26 * s))
+		rects[k] = rg
+		var sob := rg.has_point(cursor)
+		_caixa(rg, "grupo_%s" % sob, Color(0.08, 0.1, 0.13, 0.9), OURO if sob else Color(1, 1, 1, 0.12), 1, 5)
+		_texto(rg.position + Vector2(7 * s, 18 * s), str(k), 13, OURO, _f_forte)
+		var e0: Entidade = vivos[0]
+		var faccao := jogador.faccao
+		var ri := Rect2(rg.position + Vector2(19 * s, 3 * s), Vector2(20 * s, 20 * s))
+		_retrato(ri, e0.tipo, faccao, jogador.cor)
+		_texto(Vector2(rg.end.x - 13 * s, rg.position.y + 18 * s), str(vivos.size()), 10, TINTA, _f_forte, 12 * s, HORIZONTAL_ALIGNMENT_RIGHT)
+		x += 58 * s
+	_r["grupos"] = rects
+
+
+func _desenhar_pings(mm: Rect2) -> void:
+	for pg in _pings:
+		var p: Vector3 = pg["pos"]
+		var k: float = pg["t"]
+		var centro := mm.position + Vector2(p.x / partida.mapa.largura, p.z / partida.mapa.altura) * mm.size
+		var cor: Color = pg["cor"]
+		var fase := fposmod(k, 1.0)
+		camada.draw_arc(centro, (4.0 + (1.0 - fase) * 14.0) * escala, 0, TAU, 20, Color(cor, fase * minf(1.0, k)), 2.0)
+		camada.draw_circle(centro, 2.5 * escala, Color(cor, minf(1.0, k)))
+
+
+func _etiqueta_central(centro: Vector2, txt: String, cor: Color) -> void:
+	var s := escala
+	var larg := _f_forte.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(14 * s)).x + 30 * s
+	var r := Rect2(centro - Vector2(larg * 0.5, 14 * s), Vector2(larg, 28 * s))
+	_caixa(r, "etq_central", Color(0.12, 0.03, 0.05, 0.88), Color(cor, 0.7), 1, 14, 8)
+	_texto(Vector2(r.position.x, r.position.y + 19 * s), txt, 14, cor, _f_forte, larg, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _pilula_tempo(centro: Vector2, txt: String) -> void:
@@ -1496,7 +1688,11 @@ func _desenhar_item(r: Rect2, t: String, i: int, destaque: bool) -> void:
 	# textos
 	var x := rr.end.x + 8 * s
 	var larg_txt := r.end.x - x - 4 * s
-	_texto(Vector2(x, r.position.y + 21 * s), Dados.nome(t, jogador.faccao), 13, TINTA if liberado else Color("#5a6070"), _f_forte, larg_txt)
+	var nome_it := Dados.nome(t, jogador.faccao)
+	var tam_nome := 13.0
+	while tam_nome > 9.5 and _f_forte.get_string_size(nome_it, HORIZONTAL_ALIGNMENT_LEFT, -1, int(tam_nome * s)).x > larg_txt:
+		tam_nome -= 0.5
+	_texto(Vector2(x, r.position.y + 21 * s), nome_it, tam_nome, TINTA if liberado else Color("#5a6070"), _f_forte, larg_txt)
 	_icone_moeda(Vector2(x + 6 * s, r.position.y + 37 * s), 5.5 * s)
 	var cor_custo := Color("#ffd870") if pode else (Color("#ff7a5a") if liberado else Color("#5a6070"))
 	_texto(Vector2(x + 15 * s, r.position.y + 42 * s), str(custo), 13, cor_custo, _f_forte)
@@ -1645,7 +1841,7 @@ func _desenhar_painel() -> void:
 	if selecao.size() == 1:
 		var faccao := e.jogador.faccao if e.jogador else ""
 		var cor_j := e.jogador.cor if e.jogador else Color("#ffd23f")
-		if e is Mina:
+		if e is Mina or e is Mercador:
 			_caixa(rr, "retrato", Color(0.1, 0.12, 0.16, 1.0), Color(0, 0, 0, 0), 0, 5)
 			_icone_moeda(rr.get_center(), lado * 0.28)
 		elif e is Ponte:
@@ -1655,7 +1851,9 @@ func _desenhar_painel() -> void:
 		else:
 			_retrato(rr, e.tipo, faccao, cor_j)
 		camada.draw_rect(Rect2(rr.position + Vector2(0, rr.size.y - 3 * s), Vector2(rr.size.x, 3 * s)), cor_j)
-		var nome := Dados.nome(e.tipo, faccao) if e.tipo != "mina" else "Mina de Ouro"
+		var nome := Dados.nome(e.tipo, faccao) if e.tipo != "mina" else ("Mina de Meteoro" if (e as Mina).meteoro else "Mina de Ouro")
+		if e is Mercador:
+			nome = "Mercador viajante"
 		if e is Ponte:
 			var pt := e as Ponte
 			nome = "Ponte caída" if pt.destruida else "Ponte"
@@ -1666,6 +1864,11 @@ func _desenhar_painel() -> void:
 		if e.jogador:
 			_texto(Vector2(x0, y), e.jogador.nome, 13, cor_j.lightened(0.3), _f_forte, largura, HORIZONTAL_ALIGNMENT_RIGHT)
 		y += 14 * s
+		if e is Mercador:
+			var mc := e as Mercador
+			_texto(Vector2(x0, y + 14 * s), "Vai embora em %d:%02d." % [int(mc.restante) / 60, int(mc.restante) % 60], 13, Color("#ffe6a0"), _f_forte, largura)
+			_texto(Vector2(x0, y + 34 * s), "Compre com uma tropa sua a até %d m dele (botões acima)." % int(Mercador.RAIO), 12, TINTA_FRACA, null, largura)
+			return
 		if e is Mina:
 			var mi := e as Mina
 			_barra(Rect2(x0, y, largura, 12 * s), float(mi.ouro) / maxf(1.0, mi.ouro_inicial), Color("#e8b830"))
@@ -1692,6 +1895,12 @@ func _desenhar_painel() -> void:
 			var info_txt := "Dano %d  ·  Alcance %.0f  ·  Armadura %s" % [int(u.dano), u.alcance, u.armadura]
 			if u.eh_coletor():
 				info_txt = "Carregando %d de ouro" % u.carga
+			elif u.barco:
+				info_txt = "A bordo: %d / %d" % [u.carga_barco.size(), u.capacidade_barco()]
+				if partida.mapa.congelado:
+					info_txt += "  ·  Preso no gelo"
+				elif not u.carga_barco.is_empty() and u.jogador == jogador:
+					info_txt += "  ·  G: desembarcar aqui"
 			if u.guarnicao != null:
 				info_txt += "  ·  Na guarnição (+alcance)"
 			_texto(Vector2(x0, y), info_txt, 13, Color("#c8ccd6"), null, largura)

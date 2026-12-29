@@ -62,6 +62,8 @@ var estrada := PackedByteArray()  # trilha de terra (só visual)
 var alt_rocha := PackedByteArray()  # altura extra das rochas/montanhas, em voxels
 ## Vector2i -> [terreno original, nivel original] embaixo de cada ponte.
 var sob_ponte: Dictionary = {}
+## Inverno: rios, lagos e fossos congelados (dá para andar por cima; barcos param).
+var congelado := false
 ## Vector2i -> Estrutura (cada célula ocupada aponta para a estrutura dona).
 var ocupante: Dictionary = {}
 ## Centros (em células) das bases iniciais, por índice de jogador.
@@ -633,6 +635,95 @@ func cabe_ponte(c: Vector2i) -> bool:
 		or (andavel.call(c + Vector2i(0, 1)) and andavel.call(c + Vector2i(0, -1)))
 
 
+## Barcos andam aqui? (água aberta, inclusive embaixo das pontes)
+func navegavel(c: Vector2i) -> bool:
+	if congelado or not dentro(c):
+		return false
+	var t := terreno[_i(c)]
+	if t == Terreno.AGUA:
+		return true
+	if t == Terreno.PONTE:
+		return (sob_ponte.get(c, [Terreno.ABISMO, 0]) as Array)[0] == Terreno.AGUA
+	return false
+
+
+## Célula de água navegável colada em terra firme, a mais perto de `c` (para o
+## barco encostar e desembarcar). (-1, -1) se não houver no raio.
+func margem_para_barco(c: Vector2i, raio_max := 10, ignorar_gelo := false) -> Vector2i:
+	var melhor := Vector2i(-1, -1)
+	var melhor_d := INF
+	var gelo := congelado
+	if ignorar_gelo:
+		congelado = false
+	for z in range(c.y - raio_max, c.y + raio_max + 1):
+		for x in range(c.x - raio_max, c.x + raio_max + 1):
+			var p := Vector2i(x, z)
+			if not navegavel(p):
+				continue
+			var d := Vector2(p - c).length_squared()
+			if d >= melhor_d:
+				continue
+			for v in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if dentro(p + v) and terreno[_i(p + v)] != Terreno.AGUA and terreno[_i(p + v)] != Terreno.PONTE and terreno_livre(p + v):
+					melhor_d = d
+					melhor = p
+					break
+	congelado = gelo
+	return melhor
+
+
+## Altura da superfície da água numa célula (onde o barco boia).
+func nivel_agua(c: Vector2i) -> float:
+	if not dentro(c):
+		return -0.3
+	var lv: int = nivel[_i(c)]
+	if terreno[_i(c)] == Terreno.PONTE:
+		lv = int((sob_ponte.get(c, [Terreno.AGUA, 0]) as Array)[1])
+	return lv * ALTURA_NIVEL - 0.3
+
+
+## Alguma célula colada na pegada (sem os cantos) é água?
+func agua_vizinha(celula: Vector2i, tam: Vector2i) -> bool:
+	for x in range(-1, tam.x + 1):
+		for z in range(-1, tam.y + 1):
+			var borda := x == -1 or z == -1 or x == tam.x or z == tam.y
+			var canto := (x == -1 or x == tam.x) and (z == -1 or z == tam.y)
+			if borda and not canto:
+				var c := celula + Vector2i(x, z)
+				if dentro(c) and terreno[_i(c)] == Terreno.AGUA:
+					return true
+	return false
+
+
+## Inverno: a água vira gelo andável (ou derrete). Células de gelo coladas num
+## chão bem mais alto continuam fechadas (seria descer um penhasco).
+func congelar(sim: bool) -> void:
+	congelado = sim
+	for i in terreno.size():
+		if terreno[i] != Terreno.AGUA:
+			continue
+		var c := Vector2i(i % largura, i / largura)
+		if ocupante.has(c):
+			continue
+		var h := nivel[i] * ALTURA_NIVEL - 0.3
+		var ok := sim
+		if sim:
+			for dz in range(-1, 2):
+				for dx in range(-1, 2):
+					var v := c + Vector2i(dx, dz)
+					if dentro(v) and caminhavel[_i(v)] == 1 and terreno[_i(v)] != Terreno.AGUA and alt[_i(v)] > h + DEGRAU_MAX:
+						ok = false
+		caminhavel[i] = 1 if ok else 0
+		alt[i] = h if ok else nivel[i] * ALTURA_NIVEL
+		celula_mudou.emit(c)
+	terreno_alterado.emit()
+
+
+## Gelo sob esta célula (para avisos e conquistas).
+func eh_gelo(c: Vector2i) -> bool:
+	return congelado and dentro(c) and terreno[_i(c)] == Terreno.AGUA and caminhavel[_i(c)] == 1
+
+
 ## Troca o terreno de células no meio da partida (fosso, ponte que cai ou é
 ## refeita) e reconstrói só os pedaços do visual que mudaram.
 ## `mudancas`: Array de [Vector2i, terreno, nivel, caminhavel(bool)].
@@ -779,6 +870,7 @@ func _construir_pedaco(cx: int, cz: int, mat_agua: Material) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON  # penhascos e montanhas fazem sombra
 	mi.name = "Chunk_%d_%d" % [cx, cz]
 	mi.set_meta("chunk", Vector2i(cx, cz))
+	mi.set_instance_shader_parameter("terreno", 1.0)
 	add_child(mi)
 	if not Partida.desligar.has("agua"):
 		var agua := _malha_agua(cx, cz)
@@ -1039,6 +1131,7 @@ func _multimesh(malha: Mesh, itens: Array, sombra: bool, chunk := Vector2i(-1, -
 		mm.set_instance_transform(i, Transform3D(b, it[0]))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
+	mmi.set_instance_shader_parameter("terreno", 1.0)
 	if not sombra:
 		# flores e capim: sem sombra e só de perto (são muitos e minúsculos)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1061,7 +1154,7 @@ func imagem_minimapa() -> Image:
 			var i := z * largura + x
 			var cor: Color
 			match terreno[i]:
-				Terreno.AGUA: cor = Color(bioma["agua"]).darkened(0.25)
+				Terreno.AGUA: cor = Color("#c8dcea") if congelado else Color(bioma["agua"]).darkened(0.25)
 				Terreno.ROCHA: cor = Color(bioma["rocha"]).lightened(0.15 if bioma["neve"] else 0.0)
 				Terreno.ARVORE: cor = grama.darkened(0.45)
 				Terreno.ABISMO: cor = Color("#141010")

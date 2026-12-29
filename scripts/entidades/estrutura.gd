@@ -114,6 +114,31 @@ func _montar_predio() -> void:
 		add_child(topo)
 		_altura_modelo = m["altura_topo"] + (m["topo"] as ArrayMesh).get_aabb().end.y
 	altura_alvo = minf(_altura_modelo * 0.5, 1.5)
+	if tipo == "fortaleza" and jogador.estandarte:
+		_pendurar_estandarte()
+
+
+static var _shader_estandarte: Shader
+
+
+## Estandarte do dono pendurado na frente da Fortaleza.
+func _pendurar_estandarte() -> void:
+	if _shader_estandarte == null:
+		_shader_estandarte = load("res://assets/shaders/estandarte.gdshader")
+	var q := QuadMesh.new()
+	q.size = Vector2(0.9, 1.2)
+	var mat := ShaderMaterial.new()
+	mat.shader = _shader_estandarte
+	mat.set_shader_parameter("tex", jogador.estandarte)
+	for lado in [1.0, -1.0]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = q
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(0, _altura_modelo * 0.5, tam.y * 0.5 * lado + 0.06 * lado)
+		if lado < 0:
+			mi.rotation.y = PI
+		add_child(mi)
 
 
 func _montar_barreira() -> void:
@@ -346,12 +371,18 @@ func _processar_fila(delta: float) -> void:
 		var t: String = fila.pop_front()
 		t_fila = 0.0
 		var saida := _ponto_saida()
+		if Dados.UNIDADES[t].get("barco", false):
+			var ca := partida.mapa.margem_para_barco(celula + tam / 2, 4, true)
+			if ca.x < 0:
+				ca = partida.mapa.margem_para_barco(celula + tam / 2, 8, true)
+			if ca.x >= 0:
+				saida = Vector3(ca.x + 0.5, 0, ca.y + 0.5)
 		var u := partida.criar_unidade(t, jogador, saida)
 		if u.eh_coletor():
 			var m := partida.mina_mais_proxima(saida, 20.0)
 			if m:
 				u.mandar_coletar(m)
-		elif ponto_encontro != Vector3.INF:
+		elif ponto_encontro != Vector3.INF and not u.barco:
 			u.mandar_atacar_mover(ponto_encontro)
 		else:
 			u.parar()
@@ -657,12 +688,16 @@ func _processar_casa(delta: float) -> void:
 			criancas += 1
 		else:
 			adultos += 1
-	_acum_imposto += float(info.get("imposto", 0.2)) * adultos * delta
+	var doente := partida.eventos != null and partida.eventos.casa_doente(self)
+	_acum_imposto += float(info.get("imposto", 0.2)) * adultos * delta * (0.4 if doente else 1.0)
+	if doente and randf() < delta * 0.6 and partida.visivel_para_humanos(global_position):
+		Efeitos.brilho_cura(partida, global_position + Vector3(randf_range(-0.8, 0.8), 1.2, randf_range(-0.8, 0.8)), Color("#9ad84a"))
 	if _acum_imposto >= 1.0:
 		var q := int(_acum_imposto)
 		_acum_imposto -= q
 		jogador.receber_ouro(q)
-	_t_filho -= delta
+	if not doente:
+		_t_filho -= delta * (1.5 if partida.ambiente and partida.ambiente.estacao == "primavera" else 1.0)
 	if _t_filho <= 0.0:
 		_t_filho = partida.rng.randf_range(70.0, 110.0)
 		if adultos >= 2 and criancas < 2 and gente.size() < 5:
@@ -828,7 +863,7 @@ func _processar_gatilho(delta: float) -> void:
 
 func _ao_levar_dano(_d: float, atacante: Entidade) -> void:
 	if atacante != null and info["categoria"] != "barreira":
-		jogador.avisar_ataque(partida.tempo)
+		jogador.avisar_ataque(partida.tempo, global_position)
 
 
 func morrer(atacante: Entidade = null) -> void:

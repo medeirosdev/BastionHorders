@@ -9,6 +9,7 @@ cat > override.cfg <<CFG
 window/size/no_focus=true
 window/size/initial_position_type=0
 window/size/initial_position=Vector2i(0, 300)
+window/vsync/vsync_mode=0
 CFG
 trap 'rm -f override.cfg' EXIT
 CENA=${CENA:-res://scenes/partida/partida.tscn}

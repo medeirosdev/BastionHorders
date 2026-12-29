@@ -6,7 +6,7 @@ extends Entidade
 ## dado), ATACAR_MOVER (anda e briga com o que achar), COLETAR (coletores),
 ## ENTRAR (subir numa torre/muralha com vaga de guarnição).
 
-enum Ordem { PARADO, MOVER, ATACAR, ATACAR_MOVER, COLETAR, ENTRAR }
+enum Ordem { PARADO, MOVER, ATACAR, ATACAR_MOVER, COLETAR, ENTRAR, EMBARCAR }
 
 const PENSAR := 0.25
 const ALCANCE_PARAR := 0.45
@@ -71,6 +71,12 @@ var _dash_ate := Vector3.INF
 var _dash_info: Dictionary = {}
 var _dash_atingidos: Array = []
 const ALTURA_VOO := 2.4
+## Barco: anda só na água e leva tropas (a bordo saem da simulação e somem).
+var barco := false
+var carga_barco: Array = []
+var a_bordo: Unidade = null
+var _desembarque := Vector3.INF
+var _desembarque_atacar := true
 
 # Coleta
 var carga := 0
@@ -102,6 +108,7 @@ func configurar(p: Partida, j: Jogador, t: String) -> void:
 	vida_util = info.get("vida_util", 0.0)
 	voa = info.get("voa", false)
 	heroi = info.get("heroi", false)
+	barco = info.get("barco", false)
 	var esc: float = info.get("escala", 1.0)
 	altura_alvo = 0.75 * esc + (ALTURA_VOO if voa else 0.0)
 	_t_pensar = p.rng.randf() * PENSAR
@@ -110,6 +117,8 @@ func configurar(p: Partida, j: Jogador, t: String) -> void:
 	rig.scale = Vector3.ONE * esc
 	if voa:
 		rig.position.y = ALTURA_VOO
+	if barco:
+		position.y = p.mapa.nivel_agua(Mapa.celula_de(position))
 	add_child(rig)
 	if OS.get_cmdline_user_args().has("--sem_rig"):
 		rig.process_mode = Node.PROCESS_MODE_DISABLED
@@ -201,9 +210,133 @@ func parar() -> void:
 	casa = global_position
 
 
+# --- Barcos -----------------------------------------------------------------------
+
+func pode_embarcar() -> bool:
+	return not barco and not info.get("caravana", false) and a_bordo == null and guarnicao == null
+
+
+func mandar_embarcar(b: Unidade) -> void:
+	if not pode_embarcar() or b == null or not b.barco:
+		return
+	_sair_guarnicao()
+	ordem = Ordem.EMBARCAR
+	alvo_ordem = b
+	alvo = null
+	_caminhar(b.global_position)
+
+
+func capacidade_barco() -> int:
+	return int(info.get("capacidade", 8))
+
+
+func vaga_barco() -> bool:
+	return barco and vivo and carga_barco.size() < capacidade_barco()
+
+
+## A tropa entra: some do mapa e da simulação até desembarcar.
+func embarcar(u: Unidade) -> bool:
+	if not vaga_barco() or u.a_bordo != null or u in carga_barco:
+		return false
+	carga_barco.append(u)
+	u.a_bordo = self
+	u.ordem = Ordem.PARADO
+	u.alvo = null
+	u.alvo_ordem = null
+	u.caminho = PackedVector3Array()
+	u.global_position = global_position
+	u.visible = false
+	if u.selecionado:
+		u.definir_selecao(false)
+	partida.unidades.erase(u)
+	partida.tocar_som("porta", global_position, -10.0)
+	return true
+
+
+## Vai até a margem mais perto de `p` e desembarca lá (atacando ou não ao redor).
+func mandar_desembarcar(p: Vector3, atacar := true) -> void:
+	var c := partida.mapa.margem_para_barco(Mapa.celula_de(p), 10)
+	if c.x < 0:
+		c = Mapa.celula_de(global_position)
+	mandar_mover(Mapa.centro_celula(c))
+	_desembarque = p
+	_desembarque_atacar = atacar
+
+
+## Põe todo mundo em terra firme ao lado. "" se deu certo; senão, o motivo.
+func desembarcar(destino := Vector3.INF, atacar := true) -> String:
+	if carga_barco.is_empty():
+		return "O barco está vazio"
+	var mapa := partida.mapa
+	var cb := Mapa.celula_de(global_position)
+	var terra := mapa.livre_mais_proxima(cb, time, 3)
+	if mapa.bloqueado(terra, time):
+		return "Chegue mais perto da margem"
+	var i := 0
+	for u: Unidade in carga_barco.duplicate():
+		_soltar(u, terra, i)
+		i += 1
+		if destino != Vector3.INF:
+			if atacar:
+				u.mandar_atacar_mover(destino)
+			else:
+				u.mandar_mover(destino)
+		else:
+			u.parar()
+	carga_barco.clear()
+	if jogador:
+		partida.estatisticas.desembarque(jogador)
+	partida.tocar_som("porta", global_position, -6.0)
+	return ""
+
+
+func _soltar(u: Unidade, terra: Vector2i, i: int) -> void:
+	u.a_bordo = null
+	var ang := TAU * float(i) / 8.0
+	var p := Mapa.centro_celula(terra) + Vector3(cos(ang), 0, sin(ang)) * 0.3
+	u.global_position = Vector3(p.x, Mapa.altura_em(p), p.z)
+	u.visible = u._mascara_visual != 0
+	u.casa = u.global_position
+	if not u in partida.unidades:
+		partida.unidades.append(u)
+	if partida.nevoa:
+		partida.nevoa.aplicar(u)
+
+
+## O barco afundou: quem estava a bordo nada até a margem (ferido) ou se afoga.
+func _naufragar() -> void:
+	var mapa := partida.mapa
+	var terra := mapa.livre_mais_proxima(Mapa.celula_de(global_position), time, 4)
+	var i := 0
+	for u: Unidade in carga_barco.duplicate():
+		if mapa.bloqueado(terra, time):
+			u.a_bordo = null
+			partida.unidades.append(u)
+			u.morrer(null)
+		else:
+			_soltar(u, terra, i)
+			u.parar()
+			u.receber_dano(u.hp_max * 0.5, "magico", null)
+		i += 1
+	carga_barco.clear()
+
+
+func _pensar_barco() -> void:
+	for u: Unidade in carga_barco:
+		u.global_position = global_position
+	if _desembarque != Vector3.INF and (_chegou() or ordem == Ordem.PARADO):
+		var d := _desembarque
+		_desembarque = Vector3.INF
+		var erro := desembarcar(d, _desembarque_atacar)
+		if erro != "" and jogador and jogador.humano and not carga_barco.is_empty():
+			jogador.avisar(erro, Color("#ffcf6a"), global_position)
+
+
 func _caminhar(p: Vector3) -> void:
 	if voa:
 		caminho = PackedVector3Array([Vector3(p.x, 0, p.z)])
+	elif barco:
+		caminho = partida.nav.caminho_agua(global_position, p)
 	else:
 		caminho = partida.nav.caminho(time, global_position, p)
 	i_cam = 0
@@ -296,6 +429,11 @@ func _processo_u(delta: float) -> void:
 
 func _pensar() -> void:
 	_t_repath -= PENSAR
+	if barco:
+		_pensar_barco()
+		if ordem == Ordem.MOVER and _chegou():
+			parar()
+		return
 	if not voa:
 		_armadilha()
 	if info.get("revela", false):
@@ -336,8 +474,18 @@ func _pensar() -> void:
 						parar()
 		Ordem.COLETAR:
 			_pensar_coleta()
+		Ordem.EMBARCAR:
+			var b: Unidade = alvo_ordem as Unidade if is_instance_valid(alvo_ordem) else null
+			if b == null or not b.vaga_barco():
+				parar()
+			elif global_position.distance_to(b.global_position) < raio + b.raio + 1.4:
+				if not b.embarcar(self):
+					parar()
+				return
+			elif caminho.is_empty() or _t_repath <= 0.0:
+				_caminhar(b.global_position)
 		Ordem.ENTRAR:
-			var e := alvo_ordem as Estrutura
+			var e: Estrutura = alvo_ordem as Estrutura if is_instance_valid(alvo_ordem) else null
 			if e == null or not e.vivo or not e.vaga_guarnicao():
 				parar()
 			elif e.distancia_borda(global_position) < 0.9:
@@ -453,7 +601,7 @@ func _mover(delta: float) -> void:
 			i_cam += 1
 		else:
 			desejo = dir.normalized() * vel_max
-	var sep := partida.separacao(self)
+	var sep := partida.separacao(self) if not barco else Vector3.ZERO
 	var v := desejo + sep * (1.0 if desejo != Vector3.ZERO else 0.6)
 	if v.length() > vel_max * 1.2:
 		v = v.normalized() * vel_max * 1.2
@@ -461,6 +609,9 @@ func _mover(delta: float) -> void:
 	var nova := global_position + _vel * delta
 	var mapa := partida.mapa
 	_corrida = minf(10.0, _corrida + (nova - global_position).length()) if desejo != Vector3.ZERO else maxf(0.0, _corrida - delta * 4.0)
+	if barco:
+		_mover_barco(nova, delta)
+		return
 	if voa:
 		# voa por cima de tudo: só não sai do mapa
 		nova.x = clampf(nova.x, 0.5, mapa.largura - 0.5)
@@ -513,6 +664,35 @@ func _mover(delta: float) -> void:
 		_mirar_alvo(delta)
 	elif anda:
 		_girar_para(_vel, delta)
+
+
+## Barco: só entra em célula navegável (desliza pela margem); sem empurrões.
+func _mover_barco(nova: Vector3, delta: float) -> void:
+	var mapa := partida.mapa
+	if not mapa.navegavel(Mapa.celula_de(nova)):
+		var so_x := Vector3(nova.x, 0, global_position.z)
+		var so_z := Vector3(global_position.x, 0, nova.z)
+		if mapa.navegavel(Mapa.celula_de(so_x)):
+			nova = so_x
+		elif mapa.navegavel(Mapa.celula_de(so_z)):
+			nova = so_z
+		else:
+			nova = global_position
+			_vel = Vector3.ZERO
+	nova.y = mapa.nivel_agua(Mapa.celula_de(nova))
+	global_position = nova
+	var anda := _vel.length() > 0.3
+	rig.andando = anda
+	if anda:
+		_girar_para(_vel, delta * 0.5)
+	if not caminho.is_empty() and i_cam < caminho.size() and global_position.distance_to(_ultima_pos) < 0.005:
+		_t_preso += delta
+		if _t_preso > 2.0:
+			_t_preso = 0.0
+			parar()
+	else:
+		_t_preso = 0.0
+	_ultima_pos = global_position
 
 
 func _mirar_alvo(delta: float) -> void:
@@ -825,7 +1005,9 @@ func _pensar_coleta() -> void:
 					return
 				_caminhar(_deposito.global_position)
 			if _deposito.distancia_borda(global_position) < 0.9:
-				jogador.receber_ouro(carga)
+				jogador.receber_ouro(roundi(carga * (partida.ambiente.mult_coleta() if partida.ambiente else 1.0)))
+				if mina != null and is_instance_valid(mina) and mina.meteoro:
+					partida.estatisticas.marcar(jogador, "meteoro")
 				if jogador.humano and partida.visivel_para_humanos(global_position):
 					partida.tocar_som("moeda", global_position, -16.0)
 				carga = 0
@@ -855,6 +1037,13 @@ func receber_dano(qtd: float, tipo_d: String, atacante: Entidade = null) -> floa
 func morrer(atacante: Entidade = null) -> void:
 	if not vivo:
 		return
+	if barco and not carga_barco.is_empty():
+		_naufragar()
+	if a_bordo != null:
+		if is_instance_valid(a_bordo):
+			a_bordo.carga_barco.erase(self)
+		a_bordo = null
+		visible = true
 	super.morrer(atacante)
 	if guarnicao != null:
 		guarnicao.remover_guarnicao(self)

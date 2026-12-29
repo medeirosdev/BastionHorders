@@ -15,6 +15,11 @@ instance uniform vec4 aura = vec4(0.0);
 instance uniform vec4 tinta = vec4(0.0);
 
 global uniform float molhado;
+// Estações (Ambiente): neve acumulada nas faces de cima e o tom do outono.
+global uniform float neve_chao;
+global uniform float tinta_outono;
+// 1 no terreno e nas árvores (o outono só tinge o cenário).
+instance uniform float terreno = 0.0;
 // Construção: tudo acima desta altura (mundo) some. 1000 = inteiro.
 instance uniform float corte_y = 1000.0;
 // Fantasma de posicionamento (rgb = cor, a > 0 liga).
@@ -48,6 +53,20 @@ void fragment() {
 		float poca = molhado * smoothstep(0.6, 0.9, normal_mundo.y) * smoothstep(0.35, 0.6, poca_ruido(pos_mundo.xz * 1.3) + 0.25);
 		base *= 1.0 - poca * 0.35;
 		rug = mix(rug, 0.06, poca);
+	}
+	// outono: o verde do cenário puxa para o amarelo e o ferrugem
+	if (tinta_outono > 0.0 && terreno > 0.0) {
+		float verde = clamp((base.g - max(base.r, base.b)) * 5.0, 0.0, 1.0);
+		vec3 ferrugem = vec3(base.g * 1.05, base.g * 0.72, base.b * 0.55);
+		base = mix(base, ferrugem, verde * tinta_outono);
+	}
+	// neve: cobre o que está virado para cima, em manchas que crescem
+	if (neve_chao > 0.0) {
+		float topo = smoothstep(0.55, 0.9, normal_mundo.y);
+		float mancha = poca_ruido(pos_mundo.xz * 0.9) * 0.6 + poca_ruido(pos_mundo.xz * 3.1) * 0.4;
+		float k = topo * smoothstep(1.0 - neve_chao, 1.25 - neve_chao, mancha + 0.15);
+		base = mix(base, vec3(0.9, 0.93, 0.97), k);
+		rug = mix(rug, 0.85, k);
 	}
 	ALBEDO = mix(mix(base, aura.rgb, aura.a * 0.35), vec3(1.0), flash * 0.8);
 	ROUGHNESS = rug;

@@ -7,10 +7,13 @@ const TAM := Vector2i(3, 3)
 var ouro := 2500
 var ouro_inicial := 2500
 var celula := Vector2i.ZERO
+## Mina de meteoro (evento): rica, mas some depois de um tempo.
+var meteoro := false
 var _malha: MeshInstance3D
 
 
-func configurar(p: Partida, centro_c: Vector2i, quantidade: int) -> void:
+func configurar(p: Partida, centro_c: Vector2i, quantidade: int, de_meteoro := false) -> void:
+	meteoro = de_meteoro
 	partida = p
 	tipo = "mina"
 	time = -1
@@ -23,7 +26,7 @@ func configurar(p: Partida, centro_c: Vector2i, quantidade: int) -> void:
 	hp_max = 1.0
 	position = Mapa.centro_celula(centro_c)
 	_malha = MeshInstance3D.new()
-	_malha.mesh = ModelosRTS.malha("mina")
+	_malha.mesh = ModelosRTS.malha("meteorito" if meteoro else "mina")
 	add_child(_malha)
 	altura_alvo = 0.8
 

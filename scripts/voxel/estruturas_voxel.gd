@@ -44,6 +44,7 @@ static func estrutura(tipo: String, faccao: String, cor: Color) -> Dictionary:
 		"oficina": _oficina(v, w, d, pal, telhado, faccao)
 		"santuario": _santuario(v, w, d, pal, telhado, faccao)
 		"casa": _casa(v, w, d, pal, telhado, faccao)
+		"doca": _doca(v, w, d, pal, telhado)
 		"extrator":
 			var h := _extrator(v, w, d, pal, telhado)
 			topo = _extrator_roda(pal)
@@ -192,6 +193,31 @@ static func _deposito(v: VoxelBuilder, w: int, d: int, pal: Dictionary, telhado:
 	v.caixa(Vector3i(1, 1, 1), Vector3i(3, 2, 3), pal["madeira"].lightened(0.15))
 	v.caixa(Vector3i(4, 1, 2), Vector3i(6, 1, 5), Color("#d4a94a"), 0.5, 0.3)
 	v.caixa(Vector3i(5, 2, 3), Vector3i(5, 2, 4), Color("#ffd75a"), 0.8, 0.25)
+
+
+## Doca: píer de tábuas sobre estacas, galpão, guindaste com corda e bandeira.
+static func _doca(v: VoxelBuilder, w: int, d: int, pal: Dictionary, telhado: Color) -> void:
+	var mad: Color = pal["madeira"]
+	var tabua := mad.lightened(0.15)
+	for x in w:
+		for z in d:
+			v.por(Vector3i(x, 1, z), tabua if x % 2 == 0 else mad.lightened(0.05))
+	for c in [Vector2i(0, 0), Vector2i(w - 1, 0), Vector2i(0, d - 1), Vector2i(w - 1, d - 1), Vector2i(w / 2, d - 1), Vector2i(w - 1, d / 2)]:
+		v.caixa(Vector3i(c.x, 0, c.y), Vector3i(c.x, 2, c.y), mad.darkened(0.3))
+	# galpão
+	_laje(v, 0, 0, 3, 3, 2, 4, pal["parede"])
+	v.caixa(Vector3i(1, 2, 3), Vector3i(2, 3, 3), mad.darkened(0.35))
+	_telhado(v, 0, 0, 3, 3, 5, telhado)
+	# guindaste
+	v.caixa(Vector3i(6, 2, 1), Vector3i(6, 8, 1), mad.darkened(0.15))
+	v.caixa(Vector3i(3, 8, 1), Vector3i(7, 8, 1), mad)
+	v.caixa(Vector3i(4, 5, 1), Vector3i(4, 7, 1), Color("#c8b48a"))
+	v.caixa(Vector3i(4, 4, 1), Vector3i(4, 4, 1), Color("#5e5a52"))
+	# barris e corda
+	v.caixa(Vector3i(5, 2, 5), Vector3i(6, 3, 6), Color("#8a6a3a"))
+	v.por(Vector3i(5, 4, 5), Color("#6a4a2a"))
+	v.caixa(Vector3i(1, 2, 6), Vector3i(2, 2, 7), Color("#c8b48a"))
+	_bandeira(v, w - 1, 2, d - 1, telhado, mad.darkened(0.2))
 
 
 static func _ferraria(v: VoxelBuilder, w: int, d: int, pal: Dictionary, telhado: Color, _faccao: String) -> void:

@@ -47,3 +47,11 @@ brilho_emissao={
 "type": "float",
 "value": 0.7
 }
+neve_chao={
+"type": "float",
+"value": 0.0
+}
+tinta_outono={
+"type": "float",
+"value": 0.0
+}

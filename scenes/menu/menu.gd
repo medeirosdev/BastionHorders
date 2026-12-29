@@ -28,6 +28,8 @@ var _aviso: Label
 var _b1v1: Button
 var _b2v2: Button
 var _bonline: Button
+var _bsobre: Button
+var _sobreposicao: Control
 var _lobby: Lobby
 var _status_rede: Label
 var _campo_ip: LineEdit
@@ -67,6 +69,9 @@ func _ready() -> void:
 			{"tipo": "ia", "dispositivo": -2, "faccao": "corrompidos", "dificuldade": 1},
 		]
 	theme = _tema()
+	Perfil.carregar()
+	for g in ["neve_chao", "tinta_outono", "molhado"]:
+		RenderingServer.global_shader_parameter_set(g, 0.0)
 	_montar_fundo()
 	_montar_interface()
 	Input.joy_connection_changed.connect(func(_d: int, _c: bool) -> void: _montar_slots())
@@ -74,8 +79,12 @@ func _ready() -> void:
 	_refazer_diorama()
 	Som.musica(false)
 	_entrada()
-	# teste: --captura=arquivo.png --tempo=s salva a tela e sai
+	# teste: --captura=arquivo.png --tempo=s salva a tela e sai; --abrir=perfil|conquistas
 	for a in OS.get_cmdline_user_args():
+		if a == "--abrir=perfil":
+			_abrir_perfil()
+		elif a == "--abrir=conquistas":
+			_abrir_conquistas()
 		if a.begins_with("--captura="):
 			var arq := a.trim_prefix("--captura=")
 			var espera := 3.0
@@ -393,9 +402,11 @@ func _montar_interface() -> void:
 	_b2v2 = _botao("2 contra 2", func() -> void: _definir_modo("2v2"))
 	_bonline = _botao("Online 1 contra 1", func() -> void: _definir_modo("online"))
 	_bonline.tooltip_text = "Contra um amigo em outro computador (rede local ou internet, porta %d)" % Rede.PORTA
-	modos.add_child(_b1v1)
-	modos.add_child(_b2v2)
-	modos.add_child(_bonline)
+	_bsobre = _botao("Sobrevivência", func() -> void: _definir_modo("sobrevivencia"))
+	_bsobre.tooltip_text = "Dois jogadores (ou você e a IA) defendem juntos contra ondas da horda. Chefe a cada 10 ondas."
+	for b: Button in [_b1v1, _b2v2, _bsobre, _bonline]:
+		b.custom_minimum_size = Vector2(186, 46)
+		modos.add_child(b)
 	pv.add_child(modos)
 
 	pv.add_child(_espaco(4))
@@ -466,8 +477,15 @@ func _montar_interface() -> void:
 	_comecar.add_theme_color_override("font_color", Color("#fff4dc"))
 	_comecar.add_theme_color_override("font_hover_color", Color.WHITE)
 	acoes.add_child(_comecar)
+	var bperfil := _botao("Perfil", _abrir_perfil)
+	bperfil.custom_minimum_size = Vector2(130, 62)
+	bperfil.tooltip_text = "Seu nome, sua cor e seu estandarte"
+	acoes.add_child(bperfil)
+	var bconq := _botao("Conquistas", _abrir_conquistas)
+	bconq.custom_minimum_size = Vector2(150, 62)
+	acoes.add_child(bconq)
 	var sair := _botao("Sair", get_tree().quit)
-	sair.custom_minimum_size = Vector2(140, 62)
+	sair.custom_minimum_size = Vector2(100, 62)
 	acoes.add_child(sair)
 	pv.add_child(_espaco(2))
 	pv.add_child(acoes)
@@ -626,6 +644,7 @@ func _definir_modo(m: String, refazer := true) -> void:
 	_b1v1.modulate = Color.WHITE if m == "1v1" else Color(0.55, 0.55, 0.6)
 	_b2v2.modulate = Color.WHITE if m == "2v2" else Color(0.55, 0.55, 0.6)
 	_bonline.modulate = Color.WHITE if m == "online" else Color(0.55, 0.55, 0.6)
+	_bsobre.modulate = Color.WHITE if m == "sobrevivencia" else Color(0.55, 0.55, 0.6)
 	_comecar.visible = m != "online"
 	if m != "online" and _lobby:
 		_lobby.cancelar()
@@ -666,7 +685,7 @@ func _atualizar_mapa() -> void:
 		_bmapa.text = "◀  Mapa: %s  ▶" % info["nome"]
 		_desc_mapa.text = info["desc"]
 	var tams: Array = Mapa.TAMANHOS[_tamanho]
-	var lado: int = tams[1] if _modo == "2v2" else tams[0]
+	var lado: int = tams[1] if _modo in ["2v2", "sobrevivencia"] else tams[0]
 	_btam.text = "◀  Tamanho: %s (%d²)  ▶" % [Mapa.NOMES_TAMANHO[_tamanho], lado]
 	_bqual.text = "◀  Gráficos: %s  ▶" % {"alta": "Alta", "media": "Média", "baixa": "Baixa"}[_qualidade]
 	_legenda_nome.text = info["nome"]
@@ -675,6 +694,14 @@ func _atualizar_mapa() -> void:
 
 func _n() -> int:
 	return 4 if _modo == "2v2" else 2
+
+
+## Cor do slot: a do perfil para quem joga no teclado; as outras seguem a ordem.
+func _cor_slot(i: int) -> Color:
+	var s: Dictionary = _slots[i]
+	if s["tipo"] == "humano" and s["dispositivo"] == -1:
+		return Perfil.cor()
+	return Dados.CORES[i]
 
 
 func _opcoes_controle() -> Array:
@@ -707,9 +734,10 @@ func _montar_slots() -> void:
 		var s: Dictionary = _slots[i]
 		var fac: Dictionary = Dados.FACCOES[s["faccao"]]
 		var cartao := PanelContainer.new()
-		var est := _caixa(Color(0.08, 0.1, 0.13, 0.75), Color(Dados.CORES[i], 0.35), 1, 6)
+		var cor_slot := _cor_slot(i)
+		var est := _caixa(Color(0.08, 0.1, 0.13, 0.75), Color(cor_slot, 0.35), 1, 6)
 		est.border_width_left = 5
-		est.border_color = Color(Dados.CORES[i], 0.9)
+		est.border_color = Color(cor_slot, 0.9)
 		est.content_margin_top = 8
 		est.content_margin_bottom = 8
 		cartao.add_theme_stylebox_override("panel", est)
@@ -719,12 +747,20 @@ func _montar_slots() -> void:
 		var linha := HBoxContainer.new()
 		linha.add_theme_constant_override("separation", 12)
 		v.add_child(linha)
+		if s["tipo"] == "humano" and s["dispositivo"] == -1:
+			var tr := TextureRect.new()
+			tr.texture = Perfil.meu_estandarte()
+			tr.custom_minimum_size = Vector2(30, 40)
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			linha.add_child(tr)
 		var nome := Label.new()
-		nome.text = "%s\nTime %s" % [Dados.NOMES_COR[i], ["A", "B"][i % 2]]
-		nome.custom_minimum_size = Vector2(118, 0)
+		var nome_j := Perfil.nome if s["tipo"] == "humano" and s["dispositivo"] == -1 and Perfil.nome != "" else Dados.NOMES_COR[i]
+		nome.text = "%s\n%s" % [nome_j, "Defensor" if _modo == "sobrevivencia" else "Time %s" % ["A", "B"][i % 2]]
+		nome.custom_minimum_size = Vector2(118 if not (s["tipo"] == "humano" and s["dispositivo"] == -1) else 80, 0)
 		nome.add_theme_font_override("font", _fonte_forte)
 		nome.add_theme_font_size_override("font_size", 16)
-		nome.add_theme_color_override("font_color", Dados.CORES[i].lightened(0.35))
+		nome.add_theme_color_override("font_color", cor_slot.lightened(0.35))
 		linha.add_child(nome)
 		var bc := _botao("◀  %s  ▶" % _txt_controle(s), func() -> void: _ciclar_controle(i))
 		bc.custom_minimum_size = Vector2(250, 44)
@@ -744,6 +780,13 @@ func _montar_slots() -> void:
 		_lista.add_child(cartao)
 		if foco_inicial == null:
 			foco_inicial = bc
+	if _modo == "sobrevivencia":
+		var info := Label.new()
+		info.text = "A horda vem do norte em ondas cada vez maiores (um chefe a cada 10). Recorde: %d ondas." % Conquistas.recorde_ondas()
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_theme_font_size_override("font_size", 15)
+		info.add_theme_color_override("font_color", Color("#ff9a8a"))
+		_lista.add_child(info)
 	if foco_inicial and not get_viewport().gui_get_focus_owner():
 		foco_inicial.call_deferred("grab_focus")
 
@@ -816,6 +859,7 @@ func _montar_online() -> void:
 func _hospedar() -> void:
 	_lobby.faccao = _slots[0]["faccao"]
 	_lobby.qualidade = _qualidade
+	_lobby.perfil = Perfil.dados()
 	_lobby.cfg_base = {"semente": _semente if _semente > 0 else 1, "mapa": _tipo_resolvido(), "tamanho": _tamanho}
 	_lobby.hospedar(Rede.PORTA)
 
@@ -832,6 +876,7 @@ func _entrar() -> void:
 		return
 	_lobby.faccao = _slots[0]["faccao"]
 	_lobby.qualidade = _qualidade
+	_lobby.perfil = Perfil.dados()
 	_lobby.entrar(ip, porta)
 
 
@@ -897,10 +942,140 @@ func _comecar_partida() -> void:
 			usados[s["dispositivo"]] = true
 	var slots: Array = []
 	for i in _n():
-		slots.append(_slots[i].duplicate())
+		var sl: Dictionary = _slots[i].duplicate()
+		if sl["tipo"] == "humano" and sl["dispositivo"] == -1:
+			sl["perfil"] = Perfil.dados()
+		slots.append(sl)
 	Partida.config = {"modo": _modo, "semente": _semente, "slots": slots, "mapa": _tipo_resolvido(),
 		"tamanho": _tamanho, "qualidade": _qualidade}
 	var tw := create_tween()
 	tw.tween_property(_cortina, "color:a", 1.0, 0.5)
 	await tw.finished
 	get_tree().change_scene_to_file(CENA_PARTIDA)
+
+
+# --- Perfil e conquistas --------------------------------------------------------------
+
+func _fechar_sobreposicao() -> void:
+	if _sobreposicao:
+		_sobreposicao.queue_free()
+		_sobreposicao = null
+	_montar_slots()
+
+
+func _nova_sobreposicao(titulo: String) -> VBoxContainer:
+	if _sobreposicao:
+		_sobreposicao.queue_free()
+	var raiz := Control.new()
+	raiz.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var fundo := ColorRect.new()
+	fundo.color = Color(0.02, 0.03, 0.05, 0.72)
+	fundo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	raiz.add_child(fundo)
+	var centro := CenterContainer.new()
+	centro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	raiz.add_child(centro)
+	var painel := PanelContainer.new()
+	var sb := _caixa(Color(0.05, 0.065, 0.09, 0.96), Color(OURO_ESCURO, 0.9), 1, 12, 24)
+	sb.set_content_margin_all(30)
+	painel.add_theme_stylebox_override("panel", sb)
+	centro.add_child(painel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	painel.add_child(v)
+	var t := Label.new()
+	t.text = titulo
+	t.add_theme_font_override("font", _fonte_titulo)
+	t.add_theme_font_size_override("font_size", 46)
+	t.add_theme_color_override("font_color", OURO)
+	v.add_child(t)
+	v.add_child(_filete(420))
+	add_child(raiz)
+	move_child(raiz, _cortina.get_index())
+	_sobreposicao = raiz
+	raiz.modulate.a = 0.0
+	raiz.create_tween().tween_property(raiz, "modulate:a", 1.0, 0.18)
+	return v
+
+
+func _abrir_perfil() -> void:
+	var v := _nova_sobreposicao("Perfil")
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 28)
+	v.add_child(h)
+	var previa := TextureRect.new()
+	previa.custom_minimum_size = Vector2(150, 200)
+	previa.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	previa.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	previa.texture = Perfil.meu_estandarte()
+	h.add_child(previa)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	h.add_child(col)
+	var ln := Label.new()
+	ln.text = "Nome na partida"
+	ln.add_theme_color_override("font_color", TINTA_FRACA)
+	col.add_child(ln)
+	var campo := LineEdit.new()
+	campo.text = Perfil.nome
+	campo.placeholder_text = "(usa o nome da cor)"
+	campo.max_length = 16
+	campo.custom_minimum_size = Vector2(340, 46)
+	campo.text_changed.connect(func(t: String) -> void: Perfil.nome = t.strip_edges())
+	col.add_child(campo)
+	var bcor := _botao("", func() -> void: pass)
+	var bfundo := _botao("", func() -> void: pass)
+	var bemb := _botao("", func() -> void: pass)
+	var atualizar := func() -> void:
+		bcor.text = "◀  Cor: %s  ▶" % Perfil.NOMES_CORES[Perfil.cor_i]
+		bcor.add_theme_color_override("font_color", Perfil.cor().lightened(0.2))
+		bcor.add_theme_color_override("font_hover_color", Perfil.cor().lightened(0.4))
+		bfundo.text = "◀  Fundo: %s  ▶" % Perfil.FUNDOS[Perfil.fundo_i]
+		bemb.text = "◀  Emblema: %s  ▶" % Perfil.NOMES_EMBLEMAS[Perfil.emblema_i]
+		previa.texture = Perfil.meu_estandarte()
+	bcor.pressed.connect(func() -> void:
+		Perfil.cor_i = (Perfil.cor_i + 1) % Perfil.CORES.size()
+		atualizar.call())
+	bfundo.pressed.connect(func() -> void:
+		Perfil.fundo_i = (Perfil.fundo_i + 1) % Perfil.FUNDOS.size()
+		atualizar.call())
+	bemb.pressed.connect(func() -> void:
+		Perfil.emblema_i = (Perfil.emblema_i + 1) % Perfil.EMBLEMAS.size()
+		atualizar.call())
+	for b: Button in [bcor, bfundo, bemb]:
+		b.custom_minimum_size = Vector2(340, 46)
+		col.add_child(b)
+	atualizar.call()
+	var dica := Label.new()
+	dica.text = "Vale para quem joga no teclado e mouse (e para você no online).\nO estandarte aparece na HUD, na sua Fortaleza e no placar."
+	dica.add_theme_font_size_override("font_size", 14)
+	dica.add_theme_color_override("font_color", TINTA_FRACA)
+	v.add_child(dica)
+	var ok := _botao("Salvar e voltar", func() -> void:
+		Perfil.salvar()
+		_fechar_sobreposicao())
+	ok.custom_minimum_size = Vector2(300, 52)
+	v.add_child(ok)
+	bcor.call_deferred("grab_focus")
+
+
+func _abrir_conquistas() -> void:
+	var v := _nova_sobreposicao("Conquistas  ·  %d / %d" % [Conquistas.feitas(), Conquistas.LISTA.size()])
+	var rec := Label.new()
+	rec.text = "Recorde na Sobrevivência: %d ondas" % Conquistas.recorde_ondas()
+	rec.add_theme_color_override("font_color", Color("#ff9a8a"))
+	v.add_child(rec)
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 8)
+	for c: Array in Conquistas.LISTA:
+		var feita := Conquistas.tem(c[0])
+		var selo := TelaFim._selo(c[1], c[2] + ("  (%s)" % Conquistas.data(c[0]) if feita else ""), feita)
+		selo.custom_minimum_size = Vector2(330, 0)
+		g.add_child(selo)
+	v.add_child(g)
+	var ok := _botao("Voltar", _fechar_sobreposicao)
+	ok.custom_minimum_size = Vector2(260, 50)
+	v.add_child(ok)
+	ok.call_deferred("grab_focus")

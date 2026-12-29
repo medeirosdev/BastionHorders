@@ -7,12 +7,13 @@ extends Node
 signal status(texto: String, erro: bool)
 signal comecar(cfg: Dictionary)
 
-const VERSAO := "bastion-0.5"
+const VERSAO := "bastion-0.6"
 
 var anfitriao := false
 var faccao := "humanos"
 var cfg_base: Dictionary = {}   # do anfitrião: mapa, semente, tamanho
 var qualidade := "media"
+var perfil: Dictionary = {}     # cor, estandarte e nome deste jogador
 var _peer: ENetMultiplayerPeer
 
 
@@ -73,7 +74,7 @@ func _ao_entrar_alguem(_id: int) -> void:
 
 func _ao_conectar() -> void:
 	status.emit("Conectado. Esperando o anfitrião…", false)
-	_enviar(["ola", faccao, VERSAO])
+	_enviar(["ola", faccao, VERSAO, perfil])
 
 
 func _ao_pacote(_id: int, bytes: PackedByteArray) -> void:
@@ -94,6 +95,10 @@ func _ao_pacote(_id: int, bytes: PackedByteArray) -> void:
 				{"tipo": "humano", "dispositivo": -1, "faccao": faccao, "dificuldade": 1},
 				{"tipo": "humano", "dispositivo": -1, "faccao": String(m[1]), "dificuldade": 1},
 			]
+			if not perfil.is_empty():
+				cfg["slots"][0]["perfil"] = perfil
+			if m.size() > 3 and m[3] is Dictionary and not (m[3] as Dictionary).is_empty():
+				cfg["slots"][1]["perfil"] = m[3]
 			_enviar(["config", cfg])
 			var meu := cfg.duplicate(true)
 			meu["rede"] = {"local": 0, "ia": cfg_base.get("rede_ia", false)}
