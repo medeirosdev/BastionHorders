@@ -154,54 +154,13 @@ static func rastro(cor: Color) -> CPUParticles3D:
 	return p
 
 
-static func chamas(partida: Partida, origem: Vector3, dir: Vector3, alcance: float) -> void:
-	var p := CPUParticles3D.new()
-	p.one_shot = true
-	p.explosiveness = 0.6
-	p.amount = 24
-	p.lifetime = 0.45
-	p.mesh = _cubo()
-	p.direction = dir + Vector3(0, -0.25, 0)
-	p.spread = 18.0
-	p.initial_velocity_min = alcance * 1.6
-	p.initial_velocity_max = alcance * 2.4
-	p.gravity = Vector3(0, 1.5, 0)
-	p.scale_amount_min = 1.2
-	p.scale_amount_max = 2.4
-	var grad := Gradient.new()
-	grad.set_color(0, Color("#ffe07a"))
-	grad.set_color(1, Color(1.0, 0.25, 0.05, 0.0))
-	p.color_ramp = grad
-	partida.mundo.add_child(p)
-	p.global_position = origem
-	p.emitting = true
-	p.finished.connect(p.queue_free)
+static func chamas(partida: Partida, origem: Vector3, dir: Vector3, alcance: float, cor := Color("#ff8a2a")) -> void:
+	FX.jato_chamas(partida, origem, dir, alcance, cor)
 
 
 ## Raio em zigue-zague entre dois pontos, some sozinho.
 static func raio(partida: Partida, de: Vector3, para: Vector3, cor: Color, duracao := 0.18) -> void:
-	var im := ImmediateMesh.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = cor
-	mat.emission_enabled = true
-	mat.emission = cor
-	mat.emission_energy_multiplier = 5.0
-	im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, mat)
-	var n := 8
-	for i in n + 1:
-		var p := de.lerp(para, float(i) / n)
-		if i > 0 and i < n:
-			p += Vector3(randf_range(-0.25, 0.25), randf_range(-0.25, 0.25), randf_range(-0.25, 0.25))
-		im.surface_add_vertex(p)
-	im.surface_end()
-	var mi := MeshInstance3D.new()
-	mi.mesh = im
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	partida.mundo.add_child(mi)
-	var tw := mi.create_tween()
-	tw.tween_interval(duracao)
-	tw.tween_callback(mi.queue_free)
+	FX.raio_eletrico(partida, de, para, cor, maxf(duracao, 0.16), 0.75)
 
 
 static func criar_feixe(cor: Color) -> MeshInstance3D:

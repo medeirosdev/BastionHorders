@@ -6,10 +6,10 @@ extends RefCounted
 const CONTROLES_TECLADO := [
 	["Clique esquerdo", "selecionar · caixa · construir (vários seguidos; arraste muralhas)"],
 	["Clique direito · Esc", "mover · atacar · coletar · guarnecer · embarcar · derrubar árvore · sair do modo construir"],
-	["WASD / setas / bordas · botão do meio", "mover a câmera"],
+	["WASD / setas / bordas · Shift + botão do meio", "mover a câmera"],
 	["PgUp/PgDn · Ctrl + roda · botões do minimapa", "girar a câmera (45°) · Home: norte"],
-	["Ctrl/Alt + botão do meio · Ctrl + WASD", "girar e inclinar livremente"],
-	["Roda · Home", "zoom · câmera padrão"],
+	["Botão do meio (roda) arrastando · Ctrl + WASD", "girar e inclinar livremente"],
+	["Roda · Home", "zoom com ângulo · câmera padrão"],
 	["R · F · G · Del", "atacar-mover · parar · esvaziar/desembarcar · demolir"],
 	["Q · E · Espaço · H", "exército · coletores parados · último alerta · base"],
 	["Tab, F1–F4 · Z X C V B N M", "abas · itens da aba"],

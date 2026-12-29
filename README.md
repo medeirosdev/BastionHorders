@@ -149,6 +149,9 @@ hangar de mísseis e hospital de campanha.
 - Caldeirão de óleo fervente em cima da muralha.
 - Armadilhas escondidas (fosso de estacas, mina terrestre) que o inimigo só vê quando pisa nelas ou quando um batedor as encontra.
 - Oito torres comuns mais uma exclusiva de cada facção, todas com **dois ramos** de melhoria à escolha.
+- **Cada facção constrói as torres comuns do seu jeito**: torre de pedra com mata-cães (Humanos), andaime torto de sucata (Goblins), agulha de mármore com anel flutuante (Mágicos), espigão de obsidiana com costelas (Corrompidos), farol em ruínas com corais (Afogados), torre de ferro rebitado com canos e chaminé (Forjados), tronco vivo com rosto entalhado (Feras) e torre de treliça de aço sobre casamata (Spec Ops). A arma do topo também muda: canhão de bronze, barril com cintas, cristal num giroscópio, cano de vértebras, canhão de navio com cracas, obuseiro com escudo…
+- **Tiros de cada facção**: a mesma torre atira flechas tortas, arpões com corda, setas arcanas, espinhos de osso, caveiras em chamas, arpões de coral, rebites em brasa, presas, balas traçantes ou obuses, conforme a facção. O fogo e o raio também ganham a cor da facção. Só o visual muda: dano e alcance são os mesmos.
+- **Efeitos caprichados**: rastros em fita, clarão na boca da arma, fagulhas, fumaça que cresce e some, onda de choque no chão, marca de queimado que desbota, luz rápida em cada explosão, raios com galhos e coice na arma da torre a cada tiro.
 - **Morteiro**: alcance enorme e dano de fogo em área, mas cego para quem chega perto.
 - **Torre de Vigia**: barata, enxerga muito longe e revela armadilhas escondidas em volta.
 - **Estandarte de Guerra**: os soldados por perto causam 15% mais dano e atacam mais rápido.
@@ -246,10 +249,10 @@ porta **7777 (UDP)** no roteador, ou os dois podem usar uma VPN de jogos (Radmin
 
 | Teclado e mouse | Ação |
 |---|---|
-| `W` `A` `S` `D` / setas, botão do meio arrastando | Mover a câmera |
-| Roda do mouse | Zoom |
+| `W` `A` `S` `D` / setas, `Shift` + botão do meio arrastando | Mover a câmera |
+| Roda do mouse | Zoom; o ângulo acompanha (de perto fica mais de lado, de longe mais de cima) |
 | `PgUp` / `PgDn`, `Ctrl` + roda ou os botões no canto do minimapa | Girar a câmera 45° (clique na bússola ou `Home` volta ao norte) |
-| `Ctrl` + botão do meio · `Ctrl` + `WASD` | Girar e inclinar livremente |
+| Botão do meio (clicar a roda) arrastando · roda lateral · `Ctrl` + `WASD` | Girar e inclinar livremente |
 | Clique / arrastar | Selecionar (clique duplo seleciona todos do mesmo tipo na tela) |
 | Botão direito | Mover, atacar, coletar, entrar na torre, embarcar no barco, desembarcar na margem, derrubar árvore |
 | `R` + clique | Atacar-mover (e atacar pontes) |

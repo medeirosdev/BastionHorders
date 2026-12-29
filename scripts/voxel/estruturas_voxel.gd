@@ -63,7 +63,11 @@ static func estrutura(tipo: String, faccao: String, cor: Color) -> Dictionary:
 			topo = _bomba_elixir_pistao()
 			altura_topo = h * T
 		_:
-			if Dados.ESTRUTURAS[tipo]["categoria"] == "torre":
+			if TorresVoxel.tem(tipo):
+				var h := TorresVoxel.corpo(v, w, d, pal, telhado, faccao, tipo)
+				topo = TorresVoxel.topo(tipo, pal, telhado, faccao)
+				altura_topo = h * T
+			elif Dados.ESTRUTURAS[tipo]["categoria"] == "torre":
 				var h := _torre_base(v, w, d, pal, telhado, faccao, tipo)
 				topo = _torre_topo(tipo, pal, telhado, faccao)
 				altura_topo = h * T

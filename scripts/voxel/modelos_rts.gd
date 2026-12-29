@@ -167,7 +167,8 @@ static func malha(nome: String) -> ArrayMesh:
 		"meteorito": m = _meteorito().construir(true)
 		"tenda_mercador": m = _tenda_mercador().construir(true)
 		_:
-			m = ArrayMesh.new()
+			var tv := TirosVoxel.modelo(nome)
+			m = tv.construir(true) if tv != null else ArrayMesh.new()
 	_malhas[nome] = m
 	return m
 

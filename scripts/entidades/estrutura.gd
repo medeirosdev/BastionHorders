@@ -573,12 +573,42 @@ func _processar_torre(delta: float) -> void:
 		"cadeia":
 			_raio_em_cadeia(origem)
 		"chamas":
-			_chamas(origem)
+			_chamas(_boca_arma(origem))
 		_:
 			var rajada: int = info.get("rajada", 1)
+			var proj: String = info.get("projetil", "flecha")
+			var saida := _boca_arma(origem) if TorresVoxel.tem(tipo) or proj in ["bala", "tiro", "virote"] else origem
 			for i in rajada:
-				Projetil.disparar_de(partida, self, origem, alvo, info.get("projetil", "flecha"), info["dano"],
+				Projetil.disparar_de(partida, self, saida, alvo, proj, info["dano"],
 					info["tipo_dano"], info.get("area", 0.0), info, info.get("espalha", 0.0) * float(mini(i, 1)))
+			_coice_topo(0.14 if proj in ["bala", "bomba", "obus"] else (0.08 if proj == "virote" else 0.03))
+
+
+## Boca da arma no topo: na altura da plataforma e um pouco à frente, virada
+## para o alvo (só usa estado da simulação, igual em todas as máquinas).
+func _boca_arma(origem: Vector3) -> Vector3:
+	if topo == null or alvo == null:
+		return origem
+	var dir := alvo.global_position - global_position
+	dir.y = 0.0
+	if dir.length() < 0.01:
+		return origem
+	return Vector3(global_position.x, global_position.y + _altura_topo_base + 0.75, global_position.z) + dir.normalized() * 0.7
+
+
+var _tw_coice: Tween
+
+
+## Coice do topo ao atirar (só visual).
+func _coice_topo(forca: float) -> void:
+	if topo == null:
+		return
+	if _tw_coice != null and _tw_coice.is_valid():
+		_tw_coice.kill()
+	var base := Vector3(0, _altura_topo_base, 0)
+	topo.position = base - topo.transform.basis.z.normalized() * forca
+	_tw_coice = topo.create_tween()
+	_tw_coice.tween_property(topo, "position", base, 0.28).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 
 
 func distancia_alvo(e: Entidade) -> float:
@@ -621,7 +651,7 @@ func _raio_em_cadeia(origem: Vector3) -> void:
 		if atual == null:
 			break
 		atingidos.append(atual)
-		Efeitos.raio(partida, de, atual.centro(), Color("#9fd8ff"))
+		Efeitos.raio(partida, de, atual.centro(), TorresVoxel.RAIO.get(jogador.faccao, Color("#9fd8ff")))
 		partida.causar_dano(self, atual, dano_atual, info["tipo_dano"], 0.0, atual.global_position)
 		de = atual.centro()
 		dano_atual *= 0.8
@@ -651,7 +681,7 @@ func _chamas(origem: Vector3) -> void:
 		if para.length() > 0.5 and dir.dot(para.normalized()) < 0.8:
 			continue
 		partida.causar_dano(self, e, info["dano"], info["tipo_dano"], 0.0, e.global_position)
-	Efeitos.chamas(partida, origem, dir, a)
+	Efeitos.chamas(partida, origem, dir, a, TorresVoxel.FOGO.get(jogador.faccao, Color("#ff8a2a")))
 	partida.tocar_som("el_fogo", global_position, -12.0)
 
 

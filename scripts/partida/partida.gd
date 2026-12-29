@@ -189,6 +189,37 @@ func _cenario(a: AreaJogador, qual: String) -> void:
 		var c := Mapa.celula_de(f.global_position - d * 6.5 + lado * (float(i) - 2.0) * 3.4) - Vector2i.ONE
 		if motivo_nao_construir(j, predios[i], c) == "":
 			criar_estrutura(predios[i], j, c, true)
+	if qual == "torres":
+		# linha das torres comuns da facção atirando numa leva de inimigos que vem andando
+		var lista := ["torre_flechas", "torre_balista", "torre_geada", "torre_chamas", "torre_canhao", "torre_raios", "torre_morteiro"]
+		var frente := f.global_position + d * 10.0
+		var feitas := 0
+		for k in lista.size():
+			for tenta in 4:
+				var ct := Mapa.celula_de(frente + lado * (float(k) - 3.0) * 2.6 + d * float(tenta)) - Vector2i.ONE
+				if motivo_nao_construir(j, lista[k], ct) == "":
+					criar_estrutura(lista[k], j, ct, true)
+					feitas += 1
+					break
+		var inimigo: Jogador = null
+		for o in jogadores:
+			if o.time != j.time:
+				inimigo = o
+		if inimigo:
+			var ui: Array = Dados.FACCOES[inimigo.faccao]["unidades"]
+			var nids: Array = []
+			for k in 21:
+				var longe := 13.0 if not "--parados" in OS.get_cmdline_user_args() else 6.0
+				var u := criar_unidade(ui[1 + k % 3], inimigo, frente + d * (longe + float(k / 7) * 1.6) + lado * (float(k % 7) - 3.0) * 2.2)
+				u.hp_max *= 10.0
+				u.hp = u.hp_max
+				nids.append(u.nid)
+			if not "--parados" in OS.get_cmdline_user_args():
+				cmd(inimigo, ["ir", nids, f.global_position, false])
+		a.foco = frente + d * 3.0
+		a.zoom = 20.0 if not "--parados" in OS.get_cmdline_user_args() else 13.0
+		print("cenário torres: %d torres de %s" % [feitas, j.faccao])
+		return
 	if qual == "canos":
 		# cano por cima de uma paliçada sua, de uma árvore e de um rio
 		var c0 := Mapa.celula_de(base)

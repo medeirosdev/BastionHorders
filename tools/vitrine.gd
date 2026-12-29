@@ -44,7 +44,29 @@ func _init() -> void:
 	raiz.add_child(chao)
 
 	var x := 0.0
-	if modo == "unidades":
+	if modo == "comuns":
+		# grade: uma linha por facção com as torres comuns
+		var faccoes: PackedStringArray = String(args.get("faccoes", faccao)).split(",")
+		var z := 0.0
+		for f in faccoes:
+			x = 0.0
+			for t: String in TorresVoxel.COMUNS:
+				var e := ModelosRTS.estrutura(t, f, cor)
+				var mi := MeshInstance3D.new()
+				mi.mesh = e["base"]
+				mi.position = Vector3(x, 0, z - 1.0)
+				raiz.add_child(mi)
+				if e["topo"] != null:
+					var tp := MeshInstance3D.new()
+					tp.mesh = e["topo"]
+					tp.position = Vector3(x + 1.0, e["altura_topo"], z)
+					tp.rotation.y = 0.7
+					raiz.add_child(tp)
+				x += 3.0
+			z += 5.0
+		chao.position = Vector3(x * 0.5, 0, z * 0.5)
+		_camera(raiz, Vector3(x * 0.5 - 1.0, 9.0 + z * 0.75, z + 8.0), Vector3(x * 0.5 - 1.0, 1.5, z * 0.5 - 1.5))
+	elif modo == "unidades":
 		for u: String in Dados.FACCOES[faccao]["unidades"] + ["eco"]:
 			var info: Dictionary = Dados.UNIDADES[u]
 			var rig := ModelosRTS.rig_unidade(info["modelo"], cor)

@@ -5,8 +5,9 @@ extends Control
 ##
 ## Teclado e mouse:
 ##   Esq: selecionar / caixa / construir (arraste para muros; continua construindo até o botão direito) · Dir: ordem / cancelar
-##   WASD, setas ou bordas: câmera · Roda: zoom · Botão do meio: arrastar câmera
-##   PgUp/PgDn, Ctrl + roda ou botões do minimapa: girar 45° · Ctrl/Alt + botão do meio (ou Ctrl + WASD/setas): girar e inclinar · Home: câmera padrão
+##   WASD, setas ou bordas: câmera · Roda: zoom (o ângulo acompanha) · Shift + botão do meio: arrastar câmera
+##   Botão do meio (clicar a roda) arrastando: girar e inclinar livremente · Roda lateral: girar
+##   PgUp/PgDn, Ctrl + roda ou botões do minimapa: girar 45° · Ctrl + WASD/setas: girar e inclinar · Home: câmera padrão
 ##   F3: mostrar FPS
 ##   R: atacar-mover · F: parar · G: esvaziar torre/muralha · Del: demolir
 ##   Espaço: último alerta (ou a base) · H: base · Q: todo o exército · E: coletores parados
@@ -38,7 +39,9 @@ var foco := Vector3(40, 0, 40)
 var zoom := 24.0
 var giro := 0.0  # rotação da câmera em torno do foco
 var _giro_alvo := NAN  # giro animado (passos de 45°); NAN = parado
-var inclinacao := PITCH
+var inclinacao := PITCH  # calculada: curva do zoom + _incl_extra
+var _incl_extra := 0.0  # ajuste manual da inclinação (botão do meio, Ctrl+W/S)
+var _zoom_alvo := NAN  # zoom suave da roda; NAN = parado
 var _girando := false
 var _mostrar_fps := false
 var _grade: MeshInstance3D
@@ -244,8 +247,18 @@ func _atualizar_camera() -> void:
 	foco.x = clampf(foco.x, 2.0, m.largura - 2.0)
 	foco.z = clampf(foco.z, 2.0, m.altura - 2.0)
 	foco.y = lerpf(foco.y, Mapa.altura_em(foco), 0.15)
-	zoom = clampf(zoom, ZOOM_MIN, ZOOM_MAX_ESPECTADOR if jogador == null else ZOOM_MAX)
-	inclinacao = clampf(inclinacao, 0.45, 1.45)
+	var zmax := ZOOM_MAX_ESPECTADOR if jogador == null else ZOOM_MAX
+	if not is_nan(_zoom_alvo):
+		_zoom_alvo = clampf(_zoom_alvo, ZOOM_MIN, zmax)
+		zoom = lerpf(zoom, _zoom_alvo, minf(1.0, get_process_delta_time() * 12.0))
+		if absf(zoom - _zoom_alvo) < 0.02:
+			zoom = _zoom_alvo
+			_zoom_alvo = NAN
+	zoom = clampf(zoom, ZOOM_MIN, zmax)
+	# o ângulo acompanha o zoom: de perto, quase de lado; de longe, de cima
+	var curva := inclinacao_do_zoom(zoom)
+	_incl_extra = clampf(_incl_extra, 0.45 - curva, 1.45 - curva)
+	inclinacao = curva + _incl_extra
 	if not is_nan(_giro_alvo):
 		giro = lerp_angle(giro, _giro_alvo, minf(1.0, get_process_delta_time() * 9.0))
 		if absf(angle_difference(giro, _giro_alvo)) < 0.002:
@@ -279,7 +292,20 @@ func girar_passo(sentido: int) -> void:
 
 func girar_norte() -> void:
 	_giro_alvo = roundf(giro / TAU) * TAU
-	inclinacao = PITCH
+	_incl_extra = 0.0
+
+
+## Inclinação padrão para um zoom: 0,62 rad colado no chão, 0,98 no zoom normal, 1,32 lá do alto.
+static func inclinacao_do_zoom(z: float) -> float:
+	if z <= 24.0:
+		return lerpf(0.62, PITCH, clampf((z - ZOOM_MIN) / (24.0 - ZOOM_MIN), 0.0, 1.0))
+	return lerpf(PITCH, 1.32, clampf((z - 24.0) / (ZOOM_MAX - 24.0), 0.0, 1.0))
+
+
+## Zoom pela roda (suave); a inclinação segue o zoom.
+func zoom_roda(sentido: int) -> void:
+	var base := zoom if is_nan(_zoom_alvo) else _zoom_alvo
+	_zoom_alvo = base + sentido * (1.0 + base * 0.1)
 
 
 ## Move o foco em coordenadas da tela (x: direita, y: para baixo), seguindo o giro.
@@ -358,8 +384,8 @@ func _entrada_continua(delta: float) -> void:
 			if esq or dir: _giro_alvo = NAN
 			if esq: giro -= 1.6 * delta
 			if dir: giro += 1.6 * delta
-			if cima: inclinacao += 0.9 * delta
-			if baixo: inclinacao -= 0.9 * delta
+			if cima: _incl_extra += 0.9 * delta
+			if baixo: _incl_extra -= 0.9 * delta
 		else:
 			if esq: pan.x -= 1
 			if dir: pan.x += 1
@@ -384,7 +410,7 @@ func _entrada_continua(delta: float) -> void:
 		if rs.length() > 0.2:
 			if lt_seg:
 				giro += rs.x * 2.0 * delta
-				inclinacao -= rs.y * 1.2 * delta
+				_incl_extra -= rs.y * 1.2 * delta
 			else:
 				pan += rs
 		# cursor encostado na borda da vista empurra a câmera
@@ -426,7 +452,7 @@ func _input(evento: InputEvent) -> void:
 			var rel: Vector2 = evento.relative
 			_giro_alvo = NAN
 			giro -= rel.x * 0.006
-			inclinacao += rel.y * 0.004
+			_incl_extra += rel.y * 0.004
 		elif evento is InputEventMouseMotion and _arrastando_camera:
 			var rel: Vector2 = evento.relative
 			_pan(-rel * zoom * 0.0022)
@@ -446,17 +472,23 @@ func _mouse_botao(e: InputEventMouseButton) -> void:
 				if e.ctrl_pressed or e.alt_pressed:
 					girar_passo(-1)
 				else:
-					zoom -= 1.0 + zoom * 0.08
+					zoom_roda(-1)
 		MOUSE_BUTTON_WHEEL_DOWN:
 			if e.pressed and _na_vista(cursor):
 				if e.ctrl_pressed or e.alt_pressed:
 					girar_passo(1)
 				else:
-					zoom += 1.0 + zoom * 0.08
+					zoom_roda(1)
+		MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT:
+			# roda lateral (ou dois dedos de lado no touchpad): giro livre
+			if e.pressed and _na_vista(cursor):
+				_giro_alvo = NAN
+				giro += (0.06 if e.button_index == MOUSE_BUTTON_WHEEL_RIGHT else -0.06) * maxf(e.factor, 1.0)
 		MOUSE_BUTTON_MIDDLE:
 			if e.pressed:
-				_girando = e.ctrl_pressed or e.alt_pressed
-				_arrastando_camera = not _girando
+				# clicar a roda e arrastar gira; com Shift, arrasta o mapa
+				_arrastando_camera = e.shift_pressed
+				_girando = not _arrastando_camera
 			else:
 				_girando = false
 				_arrastando_camera = false
@@ -606,7 +638,7 @@ func _botao_controle(e: InputEventJoypadButton) -> void:
 			# alterna entre perto, médio e longe; com LT volta a câmera ao padrão
 			if _lt:
 				giro = 0.0
-				inclinacao = PITCH
+				_incl_extra = 0.0
 			else:
 				zoom = 24.0 if zoom < 20.0 else (48.0 if zoom < 40.0 else 14.0)
 		_:
@@ -1800,7 +1832,7 @@ func _desenhar_bussola(mm: Rect2) -> void:
 	c.draw_colored_polygon(PackedVector2Array([ctr_b + n * k, ctr_b + perp * k * 0.32, ctr_b - perp * k * 0.32]), Color("#ff5a4a"))
 	c.draw_colored_polygon(PackedVector2Array([ctr_b - n * k, ctr_b + perp * k * 0.32, ctr_b - perp * k * 0.32]), Color("#d8dce4"))
 	if sob_b or rd.has_point(cursor) or re.has_point(cursor):
-		var dica := "Girar câmera  ·  PgUp/PgDn  ·  Ctrl + roda  ·  clique na bússola: norte"
+		var dica := "Girar: segure a roda e arraste  ·  PgUp/PgDn  ·  Ctrl + roda  ·  bússola: norte"
 		var larg := _f_normal.get_string_size(dica, HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * s)).x + 16 * s
 		var rt := Rect2(Vector2(mm.end.x - larg, mm.end.y + 4 * s), Vector2(larg, 20 * s))
 		_caixa(rt, "dica_giro", Color(0, 0, 0, 0.85), Color(OURO_ESCURO, 0.6), 1, 4)
