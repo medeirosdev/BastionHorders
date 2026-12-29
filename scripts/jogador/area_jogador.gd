@@ -1,0 +1,1766 @@
+class_name AreaJogador
+extends Control
+## Um pedaço da tela dividida: câmera, cursor, seleção, ordens e HUD de um
+## jogador humano (teclado+mouse ou controle). Sem jogador = espectador.
+##
+## Teclado e mouse:
+##   Esq: selecionar / caixa / construir (arraste para muros; continua construindo até o botão direito) · Dir: ordem / cancelar
+##   WASD, setas ou bordas: câmera · Roda: zoom · Botão do meio: arrastar câmera
+##   Ctrl/Alt + botão do meio (ou Ctrl + WASD/setas): girar e inclinar · Home: câmera padrão
+##   F3: mostrar FPS
+##   R: atacar-mover · F: parar · G: esvaziar torre/muralha · Del: demolir
+##   Espaço: base · Q: todo o exército · E: coletores parados
+##   Tab/F1-F4: abas · Z X C V B N M , . : itens da aba · Ctrl+1-9 / 1-9: grupos
+## Controle:
+##   Analógico esq: cursor · dir: câmera · A: selecionar/construir (segure = caixa/linha)
+##   X: ordem (com LT: atacar-mover) · Y: comprar item destacado · Direcional: escolher item
+##   LB/RB: abas · B: cancelar · RT: todo o exército · Select: esvaziar/parar
+##   L3: base · R3: zoom · Start: pausa · LT+Y: cancelar treino
+##   LT + analógico dir: girar e inclinar a câmera
+
+const PITCH := 0.98  # ~56 graus (inclinação padrão)
+const ZOOM_MIN := 8.0
+const ZOOM_MAX := 85.0
+const ZOOM_MAX_ESPECTADOR := 120.0
+const TECLAS_ITENS := [KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M, KEY_COMMA, KEY_PERIOD]
+const NOMES_TECLAS := ["Z", "X", "C", "V", "B", "N", "M", ",", "."]
+const TECLAS_ACOES := [KEY_U, KEY_I, KEY_O]
+const NOMES_ACOES := ["U", "I", "O"]
+
+var partida: Partida
+var jogador: Jogador
+var container: SubViewportContainer
+var viewport: SubViewport
+var camera: Camera3D
+var camada: Control
+
+var foco := Vector3(40, 0, 40)
+var zoom := 24.0
+var giro := 0.0  # rotação da câmera em torno do foco
+var inclinacao := PITCH
+var _girando := false
+var _mostrar_fps := false
+var _grade: MeshInstance3D
+var _grade_chave := ""
+var _f_normal: Font = preload("res://assets/fonts/Inter-Regular.otf")
+var _f_forte: Font = preload("res://assets/fonts/Inter-SemiBold.otf")
+var _f_titulo: Font = preload("res://assets/fonts/EBGaramond12-Bold.ttf")
+var _estilos: Dictionary = {}
+var cursor_fixo := false  # testes automáticos: o mouse real não mexe no cursor
+var cursor := Vector2(200, 200)
+var escala := 1.0
+var selecao: Array = []
+var grupos: Dictionary = {}
+var aba := 0
+var item_sel := 0
+var modo := ""          # "", "atacar", "construir"
+var tipo_construcao := ""
+var mensagens: Array = []
+
+var _caixa_ativa := false
+var _caixa_ini := Vector2.ZERO
+var _linha_ativa := false
+var _linha_ini := Vector2i.ZERO
+var _fantasma: Node3D
+var _fantasmas_linha: Array[MeshInstance3D] = []
+var _mat_ok: StandardMaterial3D
+var _mat_ruim: StandardMaterial3D
+var _arrastando_camera := false
+var _t_ultimo_clique := -10.0
+var _pos_ultimo_clique := Vector2.ZERO
+var _minimapa_tex: ImageTexture
+var _minimapa_base: Image
+var _t_minimapa := 0.0
+var _r := {}  # retângulos do HUD
+var _lt := false
+var _t_ultimo_grupo := {}
+var _a_segurado := false
+var _a_ini := Vector2.ZERO
+## Mira de habilidade/poder: {"tipo": "hab"|"poder", "i": int, "u": Unidade, "raio": float}
+var _mira: Dictionary = {}
+var _anel_mira: MeshInstance3D
+const NOMES_FORMACAO := ["Livre", "Linha", "Cunha", "Quadrado"]
+const DESC_FORMACAO := ["Sem formação.", "Linha larga: +15% de dano.", "Cunha em V: +15% de velocidade.", "Quadrado fechado: 25% menos dano recebido, um pouco mais lento."]
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
+	container = SubViewportContainer.new()
+	container.stretch = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	container.process_mode = Node.PROCESS_MODE_INHERIT
+	add_child(container)
+	viewport = SubViewport.new()
+	viewport.world_3d = partida.world3d
+	viewport.handle_input_locally = false
+	viewport.process_mode = Node.PROCESS_MODE_PAUSABLE
+	viewport.positional_shadow_atlas_size = 1024
+	if partida.qualidade == "baixa":
+		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		viewport.scaling_3d_scale = 0.7
+	container.add_child(viewport)
+	camera = Camera3D.new()
+	camera.fov = 40.0
+	camera.far = 420.0
+	camera.current = true
+	var camada_priv := Partida.camada_privada(jogador.idx) if jogador else 1
+	camera.cull_mask = 1 | (1 << (camada_priv - 1))
+	viewport.add_child(camera)
+	camada = Control.new()
+	camada.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	camada.set_anchors_preset(Control.PRESET_FULL_RECT)
+	camada.draw.connect(_desenhar_hud)
+	add_child(camada)
+	_mat_ok = _mat_fantasma(Color(0.3, 1.0, 0.4, 0.45))
+	_mat_ruim = _mat_fantasma(Color(1.0, 0.25, 0.2, 0.45))
+
+
+func _mat_fantasma(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.no_depth_test = false
+	return m
+
+
+func definir_retangulo(r: Rect2) -> void:
+	position = r.position
+	size = r.size
+	escala = clampf(minf(r.size.x / 1100.0, r.size.y / 620.0), 0.62, 1.25)
+	cursor = size * 0.4
+
+
+func iniciar() -> void:
+	if jogador:
+		var f := jogador.fortaleza()
+		if f:
+			foco = f.global_position + Vector3(0, 0, -2)
+		jogador.mensagem.connect(_nova_mensagem)
+	else:
+		foco = Vector3(partida.mapa.largura * 0.5, 0, partida.mapa.altura * 0.5)
+		zoom = 70.0
+	_minimapa_base = partida.mapa.imagem_minimapa()
+	_minimapa_tex = ImageTexture.create_from_image(_minimapa_base)
+	partida.mapa.terreno_alterado.connect(func() -> void:
+		_minimapa_base = partida.mapa.imagem_minimapa()
+		_grade_chave = "")
+	_criar_nevoa()
+	_atualizar_camera()
+
+
+## Efeito de tela da névoa de guerra: um quadro preso à câmera, só nesta tela.
+func _criar_nevoa() -> void:
+	if partida.nevoa == null or jogador == null or not partida.nevoa.textura.has(jogador.time):
+		return
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://assets/shaders/nevoa.gdshader")
+	mat.set_shader_parameter("nevoa", partida.nevoa.textura[jogador.time])
+	mat.set_shader_parameter("tamanho_mapa", Vector2(partida.mapa.largura, partida.mapa.altura))
+	mat.render_priority = 100
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = mat
+	mi.extra_cull_margin = 16384.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(0, 0, -1)
+	mi.layers = 1 << (Partida.camada_privada(jogador.idx) - 1)
+	camera.add_child(mi)
+
+
+func _ve(e: Entidade) -> bool:
+	return partida.nevoa == null or jogador == null or partida.nevoa.entidade_visivel(e, jogador.time)
+
+
+func foco_mundo() -> Vector3:
+	return foco
+
+
+func _nova_mensagem(texto: String, cor: Color) -> void:
+	mensagens.append({"texto": texto, "cor": cor, "t": 4.5})
+	if mensagens.size() > 4:
+		mensagens.pop_front()
+
+
+func avisar(texto: String, cor := Color("#ffcf6a")) -> void:
+	_nova_mensagem(texto, cor)
+	if jogador and jogador.humano:
+		Som.ui("nao")
+
+
+func entidade_morreu(e: Entidade) -> void:
+	selecao.erase(e)
+
+
+# --- Câmera ------------------------------------------------------------------------
+
+func _atualizar_camera() -> void:
+	var m := partida.mapa
+	foco.x = clampf(foco.x, 2.0, m.largura - 2.0)
+	foco.z = clampf(foco.z, 2.0, m.altura - 2.0)
+	foco.y = lerpf(foco.y, Mapa.altura_em(foco), 0.15)
+	zoom = clampf(zoom, ZOOM_MIN, ZOOM_MAX_ESPECTADOR if jogador == null else ZOOM_MAX)
+	inclinacao = clampf(inclinacao, 0.45, 1.45)
+	var off := Vector3(sin(giro) * cos(inclinacao), sin(inclinacao), cos(giro) * cos(inclinacao)) * zoom
+	camera.global_position = foco + off
+	camera.look_at(foco, Vector3.UP)
+
+
+## Move o foco em coordenadas da tela (x: direita, y: para baixo), seguindo o giro.
+func _pan(tela: Vector2) -> void:
+	var direita := Vector3(cos(giro), 0, -sin(giro))
+	var baixo := Vector3(sin(giro), 0, cos(giro))
+	foco += direita * tela.x + baixo * tela.y
+
+
+func chao(p: Vector2) -> Vector3:
+	var o := camera.project_ray_origin(p)
+	var d := camera.project_ray_normal(p)
+	if absf(d.y) < 0.0001:
+		return foco
+	return partida.mapa.raio_no_chao(o, d)
+
+
+func _na_vista(p: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, size).has_point(p) and not _r.get("lateral", Rect2()).has_point(p)
+
+
+# --- Ciclo -------------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	if Partida.desligar.has("area"):
+		return
+	if partida == null or partida.mapa == null:
+		return
+	_layout_hud()
+	var pausado := get_tree().paused
+	for m in mensagens:
+		m["t"] -= delta
+	mensagens = mensagens.filter(func(m: Dictionary) -> bool: return m["t"] > 0.0)
+	if not pausado:
+		_entrada_continua(delta)
+	_atualizar_camera()
+	selecao = selecao.filter(func(e: Entidade) -> bool: return is_instance_valid(e) and (e.vivo or e is Ponte))
+	_atualizar_fantasma()
+	_atualizar_mira()
+	_atualizar_grade()
+	_t_minimapa -= delta
+	if _t_minimapa <= 0.0:
+		_t_minimapa = 0.35
+		_desenhar_minimapa()
+	camada.queue_redraw()
+
+
+func _entrada_continua(delta: float) -> void:
+	var dev := jogador.dispositivo if jogador else -1
+	var pan := Vector2.ZERO
+	var vel_pan := zoom * 1.2
+	if dev == -1:
+		var mp := get_local_mouse_position()
+		var dentro := Rect2(Vector2.ZERO, size).has_point(mp)
+		if dentro and not cursor_fixo:
+			cursor = mp
+		# WASD ou setas: câmera (com Ctrl: girar e inclinar)
+		var esq := Input.is_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A)
+		var dir := Input.is_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D)
+		var cima := Input.is_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W)
+		var baixo := Input.is_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S)
+		if Input.is_key_pressed(KEY_CTRL):
+			if esq: giro -= 1.6 * delta
+			if dir: giro += 1.6 * delta
+			if cima: inclinacao += 0.9 * delta
+			if baixo: inclinacao -= 0.9 * delta
+		else:
+			if esq: pan.x -= 1
+			if dir: pan.x += 1
+			if cima: pan.y -= 1
+			if baixo: pan.y += 1
+		if dentro and DisplayServer.window_is_focused() and not _arrastando_camera and not _girando:
+			var borda := 6.0
+			var gm := get_viewport().get_mouse_position()
+			var tela := get_viewport_rect().size
+			if mp.x < borda or gm.x < borda: pan.x -= 1
+			if mp.x > size.x - borda or gm.x > tela.x - borda: pan.x += 1
+			if mp.y < borda or gm.y < borda: pan.y -= 1
+			if mp.y > size.y - borda or gm.y > tela.y - borda: pan.y += 1
+	elif dev >= 0:
+		var ls := Vector2(Input.get_joy_axis(dev, JOY_AXIS_LEFT_X), Input.get_joy_axis(dev, JOY_AXIS_LEFT_Y))
+		if ls.length() > 0.18:
+			var k := (ls.length() - 0.18) / 0.82
+			cursor += ls.normalized() * k * k * 1100.0 * escala * delta
+		cursor = cursor.clamp(Vector2(4, 4), size - Vector2(4, 4))
+		var rs := Vector2(Input.get_joy_axis(dev, JOY_AXIS_RIGHT_X), Input.get_joy_axis(dev, JOY_AXIS_RIGHT_Y))
+		var lt_seg := Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT) > 0.5
+		if rs.length() > 0.2:
+			if lt_seg:
+				giro += rs.x * 2.0 * delta
+				inclinacao -= rs.y * 1.2 * delta
+			else:
+				pan += rs
+		# cursor encostado na borda da vista empurra a câmera
+		var vista := Rect2(Vector2.ZERO, Vector2(_r.get("lateral", Rect2(size, Vector2.ZERO)).position.x, size.y))
+		if cursor.x < 10: pan.x -= 0.8
+		if cursor.x > vista.size.x - 10 and cursor.x < vista.size.x + 2: pan.x += 0.8
+		if cursor.y < 10: pan.y -= 0.8
+		if cursor.y > size.y - 10: pan.y += 0.8
+		_lt = Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT) > 0.5
+	_pan(pan * vel_pan * delta)
+
+
+func _input(evento: InputEvent) -> void:
+	if partida == null or partida.mapa == null:
+		return
+	var dev := jogador.dispositivo if jogador else -1
+	# pausa: Esc no teclado, Start no controle
+	if evento is InputEventKey and evento.pressed and not evento.echo and evento.keycode == KEY_ESCAPE and dev == -1:
+		if modo != "" or _caixa_ativa:
+			_cancelar_modo()
+		else:
+			partida.alternar_pausa()
+		get_viewport().set_input_as_handled()
+		return
+	if evento is InputEventJoypadButton and evento.device == dev and evento.pressed and evento.button_index == JOY_BUTTON_START:
+		partida.alternar_pausa()
+		get_viewport().set_input_as_handled()
+		return
+	if get_tree().paused or partida.terminou:
+		return
+	if dev == -1:
+		if evento is InputEventMouseButton:
+			var lp: Vector2 = evento.position - global_position
+			if not Rect2(Vector2.ZERO, size).has_point(lp) and not (_caixa_ativa or _linha_ativa):
+				return
+			cursor = lp
+			_mouse_botao(evento as InputEventMouseButton)
+		elif evento is InputEventMouseMotion and _girando:
+			var rel: Vector2 = evento.relative
+			giro -= rel.x * 0.006
+			inclinacao += rel.y * 0.004
+		elif evento is InputEventMouseMotion and _arrastando_camera:
+			var rel: Vector2 = evento.relative
+			_pan(-rel * zoom * 0.0022)
+		elif evento is InputEventKey and evento.pressed and not evento.echo:
+			_tecla(evento as InputEventKey)
+	elif dev >= 0:
+		if evento is InputEventJoypadButton and evento.device == dev:
+			_botao_controle(evento as InputEventJoypadButton)
+
+
+# --- Mouse e teclado -------------------------------------------------------------------
+
+func _mouse_botao(e: InputEventMouseButton) -> void:
+	match e.button_index:
+		MOUSE_BUTTON_WHEEL_UP:
+			if e.pressed and _na_vista(cursor):
+				zoom -= 1.0 + zoom * 0.08
+		MOUSE_BUTTON_WHEEL_DOWN:
+			if e.pressed and _na_vista(cursor):
+				zoom += 1.0 + zoom * 0.08
+		MOUSE_BUTTON_MIDDLE:
+			if e.pressed:
+				_girando = e.ctrl_pressed or e.alt_pressed
+				_arrastando_camera = not _girando
+			else:
+				_girando = false
+				_arrastando_camera = false
+		MOUSE_BUTTON_LEFT:
+			if e.pressed:
+				_primario_pressionado(cursor, e.shift_pressed, e.double_click)
+			else:
+				_primario_solto(cursor, e.shift_pressed)
+		MOUSE_BUTTON_RIGHT:
+			if e.pressed:
+				if _r.get("lateral", Rect2()).has_point(cursor):
+					var i := _item_em(cursor)
+					if i >= 0:
+						_cancelar_item(i)
+				elif modo != "":
+					_cancelar_modo()
+				else:
+					comando(cursor, false)
+
+
+func _tecla(e: InputEventKey) -> void:
+	var k := e.keycode
+	if jogador == null:
+		return
+	if k >= KEY_1 and k <= KEY_9:
+		var n := k - KEY_0
+		if e.ctrl_pressed:
+			grupos[n] = selecao.duplicate()
+			avisar("Grupo %d salvo." % n, Color("#a8e0ff"))
+		elif grupos.has(n):
+			_selecionar((grupos[n] as Array).filter(func(x: Entidade) -> bool: return is_instance_valid(x) and x.vivo), e.shift_pressed)
+			if partida.tempo - _t_ultimo_grupo.get(n, -10.0) < 0.4 and not selecao.is_empty():
+				foco = selecao[0].global_position
+			_t_ultimo_grupo[n] = partida.tempo
+		return
+	var idx := TECLAS_ITENS.find(k)
+	if idx >= 0:
+		_acionar_item(idx)
+		return
+	var ia := TECLAS_ACOES.find(k)
+	if ia >= 0:
+		_executar_acao(ia)
+		return
+	match k:
+		KEY_TAB:
+			aba = (aba + (3 if e.shift_pressed else 1)) % Dados.ABAS.size()
+			item_sel = 0
+		KEY_F1, KEY_F2, KEY_F3, KEY_F4:
+			aba = k - KEY_F1
+			item_sel = 0
+		KEY_R:
+			if _tem_unidades():
+				modo = "atacar"
+		KEY_F:
+			partida.cmd(jogador, ["parar", partida.nids(_unidades_sel())])
+		KEY_G:
+			_esvaziar()
+		KEY_DELETE:
+			_demolir()
+		KEY_SPACE:
+			_centralizar_base()
+		KEY_Q:
+			_selecionar_exercito(false)
+		KEY_E:
+			_selecionar_coletores_parados()
+		KEY_T:
+			_mirar_poder()
+		KEY_K:
+			_trocar_formacao()
+		KEY_HOME:
+			giro = 0.0
+			inclinacao = PITCH
+			zoom = 24.0
+		KEY_F3:
+			_mostrar_fps = not _mostrar_fps
+
+
+# --- Controle ---------------------------------------------------------------------------
+
+func _botao_controle(e: InputEventJoypadButton) -> void:
+	if jogador == null:
+		return
+	var b := e.button_index
+	if b == JOY_BUTTON_A:
+		if e.pressed:
+			_a_segurado = true
+			_primario_pressionado(cursor, false, partida.tempo - _t_ultimo_clique < 0.35 and cursor.distance_to(_pos_ultimo_clique) < 20.0)
+		else:
+			_a_segurado = false
+			_primario_solto(cursor, false)
+		return
+	if not e.pressed:
+		return
+	if _lt and b in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_RIGHT]:
+		_executar_acao([JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_RIGHT].find(b))
+		return
+	if _lt and b == JOY_BUTTON_DPAD_DOWN:
+		_mirar_poder()
+		return
+	if _lt and b == JOY_BUTTON_BACK:
+		_trocar_formacao()
+		return
+	match b:
+		JOY_BUTTON_X:
+			if modo == "construir":
+				_cancelar_modo()
+			comando(cursor, _lt)
+		JOY_BUTTON_Y:
+			if _lt:
+				_cancelar_item(item_sel)
+			else:
+				_acionar_item(item_sel)
+		JOY_BUTTON_B:
+			if modo != "" or _caixa_ativa or _linha_ativa:
+				_cancelar_modo()
+			else:
+				_selecionar([], false)
+		JOY_BUTTON_LEFT_SHOULDER:
+			aba = (aba + Dados.ABAS.size() - 1) % Dados.ABAS.size()
+			item_sel = 0
+		JOY_BUTTON_RIGHT_SHOULDER:
+			aba = (aba + 1) % Dados.ABAS.size()
+			item_sel = 0
+		JOY_BUTTON_DPAD_UP:
+			item_sel = maxi(0, item_sel - 2)
+		JOY_BUTTON_DPAD_DOWN:
+			item_sel = mini(_itens().size() - 1, item_sel + 2)
+		JOY_BUTTON_DPAD_LEFT:
+			item_sel = maxi(0, item_sel - 1)
+		JOY_BUTTON_DPAD_RIGHT:
+			item_sel = mini(_itens().size() - 1, item_sel + 1)
+		JOY_BUTTON_BACK:
+			if not _esvaziar():
+				partida.cmd(jogador, ["parar", partida.nids(_unidades_sel())])
+		JOY_BUTTON_LEFT_STICK:
+			_centralizar_base()
+		JOY_BUTTON_RIGHT_STICK:
+			# alterna entre perto, médio e longe; com LT volta a câmera ao padrão
+			if _lt:
+				giro = 0.0
+				inclinacao = PITCH
+			else:
+				zoom = 24.0 if zoom < 20.0 else (48.0 if zoom < 40.0 else 14.0)
+		_:
+			pass
+	# RT como botão (alguns controles mandam o gatilho como botão)
+	if b == JOY_BUTTON_RIGHT_SHOULDER + 100:
+		_selecionar_exercito(false)
+
+
+func _unhandled_input(evento: InputEvent) -> void:
+	# RT analógico: seleciona todo o exército quando passa do meio
+	if jogador == null or jogador.dispositivo < 0:
+		return
+	if evento is InputEventJoypadMotion and evento.device == jogador.dispositivo and evento.axis == JOY_AXIS_TRIGGER_RIGHT:
+		if evento.axis_value > 0.6 and not _rt_ativo:
+			_rt_ativo = true
+			_selecionar_exercito(false)
+		elif evento.axis_value < 0.3:
+			_rt_ativo = false
+
+
+var _rt_ativo := false
+
+
+# --- Ações primárias ---------------------------------------------------------------------
+
+func _primario_pressionado(p: Vector2, shift: bool, duplo: bool) -> void:
+	if jogador == null:
+		return
+	_t_ultimo_clique = partida.tempo
+	_pos_ultimo_clique = p
+	var acoes: Array = _r.get("acoes", [])
+	for i in acoes.size():
+		if (acoes[i] as Rect2).has_point(p):
+			_executar_acao(i)
+			return
+	if _r.get("poder", Rect2()).has_point(p):
+		_mirar_poder()
+		return
+	if modo == "mirar":
+		if _na_vista(p) or _r.get("minimapa", Rect2()).has_point(p):
+			var alvo_m := _minimapa_para_mundo(p) if _r.get("minimapa", Rect2()).has_point(p) else chao(p)
+			_soltar_mira(alvo_m)
+		return
+	if _r.get("minimapa", Rect2()).has_point(p):
+		_minimapa_ir(p)
+		return
+	if _r.get("lateral", Rect2()).has_point(p):
+		_clique_lateral(p)
+		return
+	match modo:
+		"construir":
+			var c := _celula_construcao(chao(p))
+			if Dados.ESTRUTURAS[tipo_construcao].get("arrastar", false):
+				_linha_ativa = true
+				_linha_ini = c
+			else:
+				var erro := partida.cmd(jogador, ["construir", tipo_construcao, c])
+				if erro != "":
+					avisar(erro)
+				else:
+					_grade_chave = ""  # a grade se refaz com o prédio novo
+			return
+		"atacar":
+			comando(p, true)
+			modo = ""
+			return
+	if duplo:
+		var e := entidade_em(p)
+		if e != null and e.jogador == jogador and e is Unidade:
+			var mesmos: Array = []
+			for u: Unidade in jogador.unidades:
+				if u.vivo and u.tipo == e.tipo and _na_tela(u.global_position):
+					mesmos.append(u)
+			_selecionar(mesmos, shift)
+			return
+	_caixa_ativa = true
+	_caixa_ini = p
+
+
+func _primario_solto(p: Vector2, shift: bool) -> void:
+	if _linha_ativa:
+		_linha_ativa = false
+		var fim := _celula_construcao(chao(p))
+		var erro_l := partida.cmd(jogador, ["linha", tipo_construcao, _linha_ini, fim])
+		if erro_l != "":
+			avisar(erro_l)
+		_limpar_linha()
+		_grade_chave = ""
+		return
+	if not _caixa_ativa:
+		return
+	_caixa_ativa = false
+	if _caixa_ini.distance_to(p) < 8.0:
+		var e := entidade_em(p)
+		if e != null and e.jogador == jogador:
+			if shift and e in selecao:
+				selecao.erase(e)
+				e.definir_selecao(false)
+			else:
+				_selecionar([e], shift)
+		elif not shift:
+			_selecionar([] if e == null else [e], false)
+		return
+	var r := Rect2(_caixa_ini, p - _caixa_ini).abs()
+	var lista: Array = []
+	for u: Unidade in jogador.unidades:
+		if u.vivo and r.has_point(camera.unproject_position(u.centro())) and not camera.is_position_behind(u.global_position):
+			lista.append(u)
+	if lista.is_empty():
+		for e: Estrutura in jogador.estruturas:
+			if e.vivo and r.has_point(camera.unproject_position(e.global_position)):
+				lista.append(e)
+	_selecionar(lista, shift)
+
+
+func _selecionar(lista: Array, adicionar: bool) -> void:
+	if not adicionar:
+		for e in selecao:
+			if is_instance_valid(e):
+				e.definir_selecao(false)
+		selecao.clear()
+	for e in lista:
+		if is_instance_valid(e) and e.vivo and not e in selecao and (e as Entidade).jogador == jogador:
+			selecao.append(e)
+			e.definir_selecao(true)
+		elif is_instance_valid(e) and not adicionar and (e as Entidade).jogador != jogador:
+			selecao = [e]  # inimigo/mina: só para ver as informações
+	if not selecao.is_empty() and selecao[0] is Unidade and jogador.humano:
+		Som.ui("mover")
+
+
+func _unidades_sel() -> Array:
+	return selecao.filter(func(e) -> bool: return e is Unidade and e.jogador == jogador and e.vivo)
+
+
+func _tem_unidades() -> bool:
+	return not _unidades_sel().is_empty()
+
+
+func _na_tela(p: Vector3) -> bool:
+	if camera.is_position_behind(p):
+		return false
+	var s := camera.unproject_position(p)
+	return Rect2(Vector2.ZERO, size).has_point(s)
+
+
+## Entidade sob o cursor (unidades primeiro, depois estruturas e minas).
+func entidade_em(p: Vector2) -> Entidade:
+	var g := chao(p)
+	var melhor: Entidade = null
+	var melhor_d := 26.0 * escala
+	for e: Entidade in partida._entidades_em(g, 3.0):
+		if not e.vivo or e.eh_estrutura or not _ve(e):
+			continue
+		var s := camera.unproject_position(e.centro())
+		var d := s.distance_to(p)
+		if d < melhor_d:
+			melhor_d = d
+			melhor = e
+	if melhor != null:
+		return melhor
+	var c := Mapa.celula_de(g)
+	var pt := partida.ponte_em(c)
+	if pt != null:
+		return pt
+	var o = partida.mapa.ocupante.get(c)
+	if o != null and is_instance_valid(o) and (o as Entidade).vivo and _ve(o):
+		return o
+	# torres altas: tenta um pouco acima do chão
+	var g2 := g + Vector3(0, 0, -1.0)
+	o = partida.mapa.ocupante.get(Mapa.celula_de(g2))
+	if o != null and is_instance_valid(o) and (o as Entidade).eh_estrutura and (o as Entidade).vivo and o is Estrutura:
+		return o
+	return null
+
+
+# --- Ordens ----------------------------------------------------------------------------------
+
+func comando(p: Vector2, atacar_mover: bool) -> void:
+	if jogador == null:
+		return
+	if _r.get("minimapa", Rect2()).has_point(p):
+		var w := _minimapa_para_mundo(p)
+		_ordem_no_chao(w, atacar_mover)
+		return
+	if not _na_vista(p):
+		return
+	var g := chao(p)
+	var alvo := entidade_em(p)
+	if alvo is Ponte and (not atacar_mover or (alvo as Ponte).destruida):
+		alvo = null  # botão direito na ponte = andar; atacar a ponte só com R (ataque)
+	var unidades := _unidades_sel()
+	var produtores := selecao.filter(func(e) -> bool: return e is Estrutura and e.jogador == jogador and e.produz())
+	if unidades.is_empty():
+		if not produtores.is_empty():
+			partida.cmd(jogador, ["encontro", partida.nids(produtores), g])
+		if not produtores.is_empty():
+			Efeitos.marcador(partida, g, jogador.cor, Partida.camada_privada(jogador.idx))
+		return
+	if alvo != null and alvo.inimigo_de(jogador.time):
+		partida.cmd(jogador, ["atacar", partida.nids(unidades), alvo.nid])
+		Efeitos.marcador(partida, alvo.global_position, Color("#ff4a3a"), Partida.camada_privada(jogador.idx))
+		Som.ui("ok")
+		return
+	if alvo is Mina:
+		partida.cmd(jogador, ["coletar", partida.nids(unidades), alvo.nid, g])
+		Efeitos.marcador(partida, alvo.global_position, Color("#ffcf3a"), Partida.camada_privada(jogador.idx))
+		return
+	if alvo is Estrutura and alvo.jogador == jogador and (alvo as Estrutura).capacidade_guarnicao() > 0:
+		var est := alvo as Estrutura
+		partida.cmd(jogador, ["guarnecer", partida.nids(unidades), est.nid, g, atacar_mover])
+		Efeitos.marcador(partida, est.global_position, Color("#8fe3ff"), Partida.camada_privada(jogador.idx))
+		return
+	_ordem_no_chao(g, atacar_mover)
+
+
+func _ordem_no_chao(g: Vector3, atacar_mover: bool) -> void:
+	var unidades := _unidades_sel()
+	if unidades.is_empty():
+		return
+	_formacao(unidades, g, atacar_mover)
+	Efeitos.marcador(partida, g, Color("#ff6a4a") if atacar_mover else jogador.cor, Partida.camada_privada(jogador.idx))
+	Som.ui("mover")
+
+
+func _formacao(unidades: Array, g: Vector3, atacar_mover: bool) -> void:
+	partida.cmd(jogador, ["mover", partida.nids(unidades), g, atacar_mover])
+
+
+func _esvaziar() -> bool:
+	var ests: Array = selecao.filter(func(e) -> bool: return e is Estrutura and e.jogador == jogador and not (e as Estrutura).guarnicao.is_empty())
+	var us: Array = _unidades_sel().filter(func(u) -> bool: return (u as Unidade).guarnicao != null)
+	if ests.is_empty() and us.is_empty():
+		return false
+	partida.cmd(jogador, ["esvaziar", partida.nids(ests), partida.nids(us)])
+	return true
+
+
+func _demolir() -> void:
+	var ests: Array = selecao.filter(func(e) -> bool: return e is Estrutura and e.jogador == jogador and e.tipo != "fortaleza")
+	if not ests.is_empty():
+		partida.cmd(jogador, ["demolir", partida.nids(ests)])
+
+
+func _centralizar_base() -> void:
+	if jogador and jogador.fortaleza():
+		foco = jogador.fortaleza().global_position + Vector3(0, 0, -1)
+
+
+func _selecionar_exercito(so_tela: bool) -> void:
+	var lista: Array = []
+	for u: Unidade in jogador.unidades:
+		if u.vivo and not u.eh_coletor() and u.guarnicao == null and (not so_tela or _na_tela(u.global_position)):
+			lista.append(u)
+	_selecionar(lista, false)
+	if not lista.is_empty():
+		avisar("%d soldados selecionados." % lista.size(), Color("#a8e0ff"))
+
+
+func _selecionar_coletores_parados() -> void:
+	var lista: Array = []
+	for u: Unidade in jogador.unidades:
+		if u.vivo and u.eh_coletor() and u.ordem != Unidade.Ordem.COLETAR:
+			lista.append(u)
+	_selecionar(lista, false)
+	if lista.is_empty():
+		avisar("Nenhum coletor parado.", Color("#a8e0ff"))
+	else:
+		foco = lista[0].global_position
+
+
+# --- Ações da seleção (U · I · O) ---------------------------------------------------------------
+
+## Botões da seleção atual: [{nome, custo, desc, cb}].
+func _acoes() -> Array:
+	var res: Array = []
+	if jogador == null or selecao.is_empty():
+		return res
+	var e: Entidade = selecao[0]
+	var heroi: Unidade = null
+	for x in selecao:
+		if x is Unidade and (x as Unidade).heroi and x.jogador == jogador:
+			heroi = x
+	if heroi:
+		var habs: Array = heroi.info.get("habilidades", [])
+		for i in habs.size():
+			var h: Dictionary = Dados.HABILIDADES[habs[i]]
+			var k := i
+			var rec: float = heroi.recargas_hab[i]
+			res.append({"nome": h["nome"] + ("  (%ds)" % ceili(rec) if rec > 0.0 else ""), "custo": 0,
+				"desc": "%s\nNível %d do herói: força x%.2f. Recarga %ds." % [h["desc"], heroi.nivel(), heroi.poder_hab(), int(h["recarga"])],
+				"recarga": rec, "cb": func() -> void: _usar_habilidade(heroi, k)})
+		return res
+	if e is Ponte:
+		var pt := e as Ponte
+		if pt.pode_reconstruir():
+			res.append({"nome": "Reconstruir ponte", "custo": Ponte.CUSTO_RECONSTRUIR,
+				"desc": "Refaz a ponte em %ds. Qualquer lado pode usar a ponte depois." % int(Ponte.TEMPO_RECONSTRUIR),
+				"cb": func() -> void:
+					var r := partida.cmd(jogador, ["reconstruir", pt.nid])
+					if r != "":
+						avisar(r)
+					else:
+						Som.ui("ok")})
+		return res
+	if e is Unidade and e.jogador == jogador:
+		var f := (e as Unidade).formacao
+		var prox := (f + 1) % 4
+		res.append({"nome": "Formação: " + NOMES_FORMACAO[f], "custo": 0,
+			"desc": DESC_FORMACAO[f] + "\nClique (ou K) para trocar para " + NOMES_FORMACAO[prox] + ".",
+			"cb": func() -> void: _trocar_formacao()})
+		return res
+	if e is Estrutura and e.jogador == jogador:
+		var est := e as Estrutura
+		var mesmos: Array = selecao.filter(func(x) -> bool: return x is Estrutura and x.tipo == est.tipo and x.jogador == jogador and x.vivo)
+		var n := mesmos.size()
+		var vezes := " (x%d)" % n if n > 1 else ""
+		var para: String = est.info.get("evolui", "")
+		if para != "":
+			res.append({"nome": "Evoluir: " + Dados.nome(para, jogador.faccao) + vezes, "custo": Dados.custo_evolucao(est.tipo) * n,
+				"desc": Dados.info(para).get("desc", ""), "cb": func() -> void: _evoluir(mesmos)})
+		if est.info.get("caldeirao", false) and not est.caldeirao:
+			res.append({"nome": "Caldeirão de Óleo" + vezes, "custo": Dados.CALDEIRAO["custo"] * n,
+				"desc": "Despeja óleo fervente em quem bate no muro: fogo e lentidão.",
+				"cb": func() -> void: _cmd_todos(["caldeirao", partida.nids(mesmos)])})
+		if est.pode_ramo():
+			for i in 2:
+				var r: Dictionary = Dados.RAMOS[est.tipo][i]
+				var k := i
+				res.append({"nome": r["nome"] + vezes, "custo": Dados.custo_ramo(est.tipo) * n, "desc": "Nível 2 (escolha um): " + r["desc"],
+					"cb": func() -> void: _cmd_todos(["ramo", partida.nids(mesmos), k])})
+		if est.info.get("sobre_agua", false) and est.construida:
+			res.append({"nome": "Levantar ponte" if est.abaixada else "Abaixar ponte", "custo": 0,
+				"desc": "Abaixada, todos passam (inimigos também). Levantada, ninguém passa.",
+				"cb": func() -> void: _cmd_todos(["ponte_lev", partida.nids(mesmos)])})
+	return res.slice(0, 3)
+
+
+func _usar_habilidade(u: Unidade, i: int) -> void:
+	var h: Dictionary = Dados.HABILIDADES[u.info["habilidades"][i]]
+	if u.recargas_hab[i] > 0.0:
+		avisar("Recarregando (%ds)" % ceili(u.recargas_hab[i]))
+		return
+	if h.get("alvo", "") == "ponto":
+		_cancelar_modo()
+		modo = "mirar"
+		var ef: Dictionary = h["efeito"]
+		_mira = {"tipo": "hab", "i": i, "u": u, "raio": float(ef.get("raio", 1.2)), "alcance": float(h.get("alcance", 8.0))}
+		avisar("%s: clique no alvo (botão direito cancela)" % h["nome"], Color("#a8e0ff"))
+	else:
+		var r := partida.cmd(jogador, ["hab", u.nid, i, u.global_position])
+		if r != "":
+			avisar(r)
+		else:
+			Som.ui("ok")
+
+
+func _mirar_poder() -> void:
+	var pw: Dictionary = Dados.PODERES.get(jogador.faccao, {})
+	if pw.is_empty():
+		return
+	if jogador.t_poder > 0.0:
+		avisar("%s: falta %ds" % [pw["nome"], ceili(jogador.t_poder)])
+		return
+	_cancelar_modo()
+	modo = "mirar"
+	var ef: Dictionary = pw["efeito"]
+	_mira = {"tipo": "poder", "raio": float(ef.get("raio", 2.5))}
+	avisar("%s: clique no alvo (botão direito cancela)" % pw["nome"], Color("#ffd870"))
+
+
+func _soltar_mira(alvo: Vector3) -> void:
+	var r := ""
+	if _mira.get("tipo", "") == "hab":
+		r = partida.cmd(jogador, ["hab", (_mira["u"] as Unidade).nid, _mira["i"], alvo])
+	elif _mira.get("tipo", "") == "poder":
+		r = partida.cmd(jogador, ["poder", alvo])
+	if r != "":
+		avisar(r)
+	else:
+		Som.ui("ok")
+	_cancelar_modo()
+
+
+func _atualizar_mira() -> void:
+	if modo != "mirar" or _mira.is_empty():
+		if _anel_mira:
+			_anel_mira.visible = false
+		return
+	if _mira.get("tipo", "") == "hab" and not (is_instance_valid(_mira["u"]) and (_mira["u"] as Unidade).vivo):
+		_cancelar_modo()
+		return
+	if _anel_mira == null:
+		_anel_mira = Efeitos.criar_anel(2.0, Color("#ffd870"), 0.6, Partida.camada_privada(jogador.idx) if jogador else 1)
+		partida.mundo.add_child(_anel_mira)
+	var g := chao(cursor)
+	if _mira.get("tipo", "") == "hab":
+		var u: Unidade = _mira["u"]
+		var d := Vector2(g.x - u.global_position.x, g.z - u.global_position.z)
+		if d.length() > _mira["alcance"]:
+			g = u.global_position + Vector3(d.x, 0, d.y).normalized() * float(_mira["alcance"])
+	_anel_mira.visible = true
+	_anel_mira.global_position = Vector3(g.x, Mapa.altura_em(g) + 0.1, g.z)
+	var r: float = _mira["raio"]
+	_anel_mira.scale = Vector3(r, 1, r)
+
+
+func _trocar_formacao() -> void:
+	var us := _unidades_sel().filter(func(u: Unidade) -> bool: return not u.eh_coletor())
+	if us.is_empty():
+		return
+	var f := ((us[0] as Unidade).formacao + 1) % 4
+	partida.cmd(jogador, ["formacao", partida.nids(us), f])
+	avisar("Formação: %s — %s" % [NOMES_FORMACAO[f], DESC_FORMACAO[f]], Color("#a8e0ff"))
+
+
+func _executar_acao(i: int) -> void:
+	var acoes := _acoes()
+	if i < 0 or i >= acoes.size():
+		return
+	(acoes[i]["cb"] as Callable).call()
+
+
+func _cmd_todos(c: Array) -> void:
+	var erro := partida.cmd(jogador, c)
+	if erro != "":
+		avisar(erro)
+	else:
+		Som.ui("ok")
+
+
+## Roda o comando em cada estrutura; avisa o primeiro erro.
+func _em_todos(lista: Array, f: Callable) -> void:
+	var erro := ""
+	var feitos := 0
+	for x in lista:
+		if is_instance_valid(x) and x.vivo:
+			var r: String = f.call(x)
+			if r == "":
+				feitos += 1
+			elif erro == "":
+				erro = r
+	if feitos > 0:
+		Som.ui("ok")
+	elif erro != "":
+		avisar(erro)
+
+
+func _evoluir(lista: Array) -> void:
+	var celulas: Array = []
+	for x in lista:
+		if is_instance_valid(x) and x.vivo:
+			celulas.append((x as Estrutura).celula)
+	var erro := partida.cmd(jogador, ["evoluir", partida.nids(lista)])
+	if erro != "":
+		avisar(erro)
+		return
+	Som.ui("ok")
+	if partida.rede:
+		return  # roda daqui a pouco, no passo combinado
+	var nova: Array = []
+	for c: Vector2i in celulas:
+		var o = partida.mapa.ocupante.get(c)
+		if o != null and is_instance_valid(o) and o is Estrutura and (o as Estrutura).jogador == jogador:
+			nova.append(o)
+	_selecionar(nova, false)
+
+
+# --- Construção --------------------------------------------------------------------------------
+
+func _itens() -> Array:
+	return Dados.itens_aba(aba, jogador.faccao) if jogador else []
+
+
+func _acionar_item(i: int) -> void:
+	var itens := _itens()
+	if i < 0 or i >= itens.size():
+		return
+	item_sel = i
+	var t: String = itens[i]
+	if Dados.eh_unidade(t):
+		var erro := partida.cmd(jogador, ["treinar", t])
+		if erro != "":
+			avisar(erro)
+		else:
+			Som.ui("ok")
+	else:
+		if not jogador.requisito_ok(t):
+			avisar("Requer %s" % Dados.nome(Dados.requisito(t), jogador.faccao))
+			return
+		if not jogador.pode_pagar(Dados.ESTRUTURAS[t]["custo"]):
+			avisar("Ouro insuficiente")
+			return
+		_iniciar_construcao(t)
+
+
+func _cancelar_item(i: int) -> void:
+	var itens := _itens()
+	if i < 0 or i >= itens.size():
+		return
+	if Dados.eh_unidade(itens[i]) and partida.na_fila(jogador, itens[i]) > 0:
+		partida.cmd(jogador, ["cancelar", itens[i]])
+		Som.ui("fechar")
+
+
+func _iniciar_construcao(t: String) -> void:
+	_cancelar_modo()
+	modo = "construir"
+	tipo_construcao = t
+	_fantasma = Node3D.new()
+	var inf: Dictionary = Dados.ESTRUTURAS[t]
+	if inf["categoria"] == "barreira":
+		var m := ModelosRTS.barreira(t, jogador.faccao, jogador.cor)
+		_fantasma.add_child(_mi_fantasma(m["poste"]))
+	else:
+		var m := ModelosRTS.estrutura(t, jogador.faccao, jogador.cor)
+		var tam: Vector2i = inf["tam"]
+		var base := _mi_fantasma(m["base"])
+		base.position = Vector3(-tam.x * 0.5, 0, -tam.y * 0.5)
+		_fantasma.add_child(base)
+		if m["topo"] != null:
+			var tp := _mi_fantasma(m["topo"])
+			tp.position.y = m["altura_topo"]
+			_fantasma.add_child(tp)
+		# raio de alcance das torres
+		var alc: float = inf.get("alcance_ataque", inf.get("alcance", 0.0))
+		if alc > 0.0:
+			_fantasma.add_child(Efeitos.criar_anel(alc * 2.0 + tam.x, Color(1, 1, 1), 0.35, 1))
+	partida.mundo.add_child(_fantasma)
+	_definir_camada(_fantasma)
+
+
+func _mi_fantasma(m: Mesh) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = _mat_ok
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _definir_camada(n: Node) -> void:
+	for f in n.find_children("*", "VisualInstance3D", true, false):
+		(f as VisualInstance3D).layers = 1 << (Partida.camada_privada(jogador.idx) - 1)
+
+
+func _cancelar_modo() -> void:
+	modo = ""
+	_mira = {}
+	if _anel_mira:
+		_anel_mira.visible = false
+	_caixa_ativa = false
+	_linha_ativa = false
+	if _fantasma:
+		_fantasma.queue_free()
+		_fantasma = null
+	_limpar_linha()
+
+
+func _limpar_linha() -> void:
+	for f in _fantasmas_linha:
+		f.queue_free()
+	_fantasmas_linha.clear()
+
+
+func _celula_construcao(g: Vector3) -> Vector2i:
+	var tam: Vector2i = Dados.ESTRUTURAS[tipo_construcao]["tam"]
+	return Vector2i(roundi(g.x - tam.x * 0.5), roundi(g.z - tam.y * 0.5))
+
+
+func _atualizar_fantasma() -> void:
+	if modo != "construir" or _fantasma == null:
+		return
+	var c := _celula_construcao(chao(cursor))
+	var tam: Vector2i = Dados.ESTRUTURAS[tipo_construcao]["tam"]
+	_fantasma.global_position = Vector3(c.x + tam.x * 0.5, Mapa.altura_celula(c) + 0.02, c.y + tam.y * 0.5)
+	_fantasma.visible = _na_vista(cursor)
+	var ok := partida.motivo_nao_construir(jogador, tipo_construcao, c) == ""
+	for f in _fantasma.get_children():
+		if f is MeshInstance3D and f.mesh is ArrayMesh:
+			(f as MeshInstance3D).material_override = _mat_ok if ok else _mat_ruim
+	if _linha_ativa:
+		var cel := Partida.linha_celulas(_linha_ini, c)
+		var m := ModelosRTS.barreira(tipo_construcao, jogador.faccao, jogador.cor)
+		while _fantasmas_linha.size() < cel.size():
+			var mi := _mi_fantasma(m["poste"])
+			partida.mundo.add_child(mi)
+			mi.layers = 1 << (Partida.camada_privada(jogador.idx) - 1)
+			_fantasmas_linha.append(mi)
+		var custo: int = Dados.ESTRUTURAS[tipo_construcao]["custo"]
+		var ouro := jogador.ouro
+		for i in _fantasmas_linha.size():
+			var mi := _fantasmas_linha[i]
+			mi.visible = i < cel.size()
+			if i < cel.size():
+				mi.global_position = Mapa.centro_celula(cel[i])
+				var valido := partida.motivo_nao_construir(jogador, tipo_construcao, cel[i]) == "" and ouro >= custo
+				if valido:
+					ouro -= custo
+				mi.material_override = _mat_ok if valido else _mat_ruim
+
+
+# --- Minimapa -----------------------------------------------------------------------------------
+
+func _desenhar_minimapa() -> void:
+	if _minimapa_base == null:
+		return
+	var img := _minimapa_base.duplicate() as Image
+	for m: Mina in partida.minas:
+		var cor := Color("#ffd23f") if m.ouro > 0 else Color("#6a6050")
+		img.fill_rect(Rect2i(m.celula, Mina.TAM), cor)
+	for e: Estrutura in partida.estruturas:
+		if e.vivo and e.jogador and _ve(e):
+			img.fill_rect(Rect2i(e.celula, e.tam), e.jogador.cor.lightened(0.15) if e.info["categoria"] != "barreira" else e.jogador.cor.darkened(0.3))
+	for u: Unidade in partida.unidades:
+		if u.vivo and u.jogador and _ve(u):
+			var c := Mapa.celula_de(u.global_position)
+			img.fill_rect(Rect2i(c, Vector2i(2, 2)).intersection(Rect2i(Vector2i.ZERO, img.get_size())), u.jogador.cor.lightened(0.35))
+	_minimapa_tex.update(img)
+
+
+func _minimapa_para_mundo(p: Vector2) -> Vector3:
+	var r: Rect2 = _r["minimapa"]
+	var k := (p - r.position) / r.size
+	return Vector3(k.x * partida.mapa.largura, 0, k.y * partida.mapa.altura)
+
+
+func _minimapa_ir(p: Vector2) -> void:
+	var w := _minimapa_para_mundo(p)
+	foco = Vector3(w.x, foco.y, w.z)
+
+
+# --- Grade de construção ----------------------------------------------------------------------
+
+## Pinta as células em volta do cursor: verde onde dá para construir, vermelho
+## onde está ocupado (só dentro do alcance da base; some suave nas bordas).
+func _atualizar_grade() -> void:
+	if modo != "construir" or not _na_vista(cursor):
+		if _grade:
+			_grade.visible = false
+		return
+	var mapa := partida.mapa
+	var c := Mapa.celula_de(chao(cursor))
+	var chave := "%s|%d|%d|%d|%d" % [tipo_construcao, c.x, c.y, partida.estruturas.size(), int(partida.tempo * 2.0)]
+	if _grade:
+		_grade.visible = true
+	if chave == _grade_chave:
+		return
+	_grade_chave = chave
+	if _grade == null:
+		_grade = MeshInstance3D.new()
+		_grade.mesh = ImmediateMesh.new()
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.vertex_color_use_as_albedo = true
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_grade.material_override = mat
+		_grade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		partida.mundo.add_child(_grade)
+		_grade.layers = 1 << (Partida.camada_privada(jogador.idx) - 1)
+	var im := _grade.mesh as ImmediateMesh
+	im.clear_surfaces()
+	var plano: bool = Dados.ESTRUTURAS[tipo_construcao]["categoria"] != "barreira"
+	var raio := 15
+	var tem := false
+	for x in range(c.x - raio, c.x + raio + 1):
+		for z in range(c.y - raio, c.y + raio + 1):
+			var q := Vector2i(x, z)
+			if not mapa.dentro(q):
+				continue
+			var d := Vector2(q - c).length()
+			if d > raio:
+				continue
+			var t := mapa.tipo_terreno(q)
+			var sobre_agua: bool = Dados.ESTRUTURAS[tipo_construcao].get("sobre_agua", false)
+			if (t == Mapa.Terreno.AGUA and not sobre_agua) or t == Mapa.Terreno.ABISMO:
+				continue
+			if not partida.em_alcance_construcao(jogador, q, Vector2i.ONE):
+				continue
+			var livre := (mapa.construivel(q) if plano else mapa.terreno_livre(q)) and not mapa.ocupante.has(q)
+			if sobre_agua:
+				if t != Mapa.Terreno.AGUA:
+					continue
+				livre = mapa.cabe_ponte(q)
+			elif Dados.ESTRUTURAS[tipo_construcao].get("fosso", false):
+				livre = mapa.construivel(q) and not mapa.ocupante.has(q)
+			var a := 1.0 - smoothstep(raio - 5.0, float(raio), d)
+			var cor := Color(0.35, 1.0, 0.5, 0.28 * a) if livre else Color(1.0, 0.32, 0.25, 0.2 * a)
+			if not tem:
+				im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+				tem = true
+			var y := Mapa.altura_celula(q) + (0.18 if t == Mapa.Terreno.RAMPA else 0.06)
+			if t == Mapa.Terreno.AGUA:
+				y = mapa.nivel[q.y * mapa.largura + q.x] * Mapa.ALTURA_NIVEL - 0.2
+			var m := 0.06
+			var p0 := Vector3(x + m, y, z + m)
+			var p1 := Vector3(x + 1 - m, y, z + m)
+			var p2 := Vector3(x + 1 - m, y, z + 1 - m)
+			var p3 := Vector3(x + m, y, z + 1 - m)
+			for v in [p0, p1, p2, p0, p2, p3]:
+				im.surface_set_color(cor)
+				im.surface_add_vertex(v)
+	if tem:
+		im.surface_end()
+
+
+# --- Estilo da HUD -------------------------------------------------------------------------------
+
+const OURO := Color("#e9c27a")
+const OURO_ESCURO := Color("#8a6a34")
+const TINTA := Color("#e4e8ee")
+const TINTA_FRACA := Color("#8e98aa")
+const FUNDO := Color(0.045, 0.055, 0.075, 0.9)
+
+
+func _estilo(nome: String, fundo: Color, borda: Color, larg := 1, raio := 6, sombra := 0) -> StyleBoxFlat:
+	var chave := "%s|%.2f" % [nome, escala]
+	if _estilos.has(chave):
+		return _estilos[chave]
+	var s := StyleBoxFlat.new()
+	s.bg_color = fundo
+	s.border_color = borda
+	s.set_border_width_all(larg)
+	s.set_corner_radius_all(int(raio * escala))
+	s.anti_aliasing = true
+	if sombra > 0:
+		s.shadow_color = Color(0, 0, 0, 0.4)
+		s.shadow_size = int(sombra * escala)
+	_estilos[chave] = s
+	return s
+
+
+func _caixa(r: Rect2, nome: String, fundo: Color, borda: Color, larg := 1, raio := 6, sombra := 0) -> void:
+	camada.draw_style_box(_estilo(nome, fundo, borda, larg, raio, sombra), r)
+
+
+func _texto(p: Vector2, t: String, tam: float, cor: Color, fonte: Font = null, largura := -1.0, alin := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	camada.draw_string(fonte if fonte else _f_normal, p, t, alin, largura, int(tam * escala), cor)
+
+
+func _icone_moeda(centro: Vector2, r: float) -> void:
+	camada.draw_circle(centro, r, Color("#a8781c"))
+	camada.draw_circle(centro, r * 0.82, Color("#f0c040"))
+	camada.draw_circle(centro, r * 0.5, Color("#d8a020"))
+	camada.draw_circle(centro + Vector2(-r * 0.3, -r * 0.3), r * 0.2, Color(1, 1, 0.85, 0.85))
+
+
+func _icone_pop(centro: Vector2, r: float, cor: Color) -> void:
+	camada.draw_circle(centro + Vector2(0, -r * 0.45), r * 0.38, cor)
+	var corpo := PackedVector2Array([centro + Vector2(-r * 0.7, r * 0.85), centro + Vector2(-r * 0.55, r * 0.1),
+		centro + Vector2(0, -r * 0.05), centro + Vector2(r * 0.55, r * 0.1), centro + Vector2(r * 0.7, r * 0.85)])
+	camada.draw_colored_polygon(corpo, cor)
+
+
+func _icone_cadeado(centro: Vector2, r: float, cor: Color) -> void:
+	camada.draw_arc(centro + Vector2(0, -r * 0.2), r * 0.45, PI, TAU, 10, cor, maxf(1.5, r * 0.22))
+	camada.draw_rect(Rect2(centro + Vector2(-r * 0.65, -r * 0.2), Vector2(r * 1.3, r * 1.05)), cor)
+
+
+func _icone_relogio(centro: Vector2, r: float, cor: Color) -> void:
+	camada.draw_arc(centro, r, 0, TAU, 18, cor, maxf(1.2, r * 0.2))
+	camada.draw_line(centro, centro + Vector2(0, -r * 0.6), cor, maxf(1.2, r * 0.18))
+	camada.draw_line(centro, centro + Vector2(r * 0.45, 0), cor, maxf(1.2, r * 0.18))
+
+
+func _retrato(r: Rect2, t: String, faccao: String, cor: Color, apagado := false) -> void:
+	var tex := Icones.obter(t, faccao, cor)
+	_caixa(r, "retrato", Color(0.1, 0.12, 0.16, 1.0), Color(0, 0, 0, 0), 0, 5)
+	if tex:
+		camada.draw_texture_rect(tex, r.grow(-1.0), false, Color(0.35, 0.35, 0.38) if apagado else Color.WHITE)
+	else:
+		_texto(r.position + Vector2(0, r.size.y * 0.62), Dados.nome(t, faccao).substr(0, 2), 16, TINTA_FRACA, _f_forte, r.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _barra(r: Rect2, f: float, cor := Color(-1, 0, 0)) -> void:
+	_caixa(r, "barra_fundo", Color(0.02, 0.02, 0.03, 0.9), Color(1, 1, 1, 0.08), 1, 3)
+	var c := cor if cor.r >= 0 else Color("#e0442e").lerp(Color("#5ad65a"), clampf((f - 0.25) / 0.4, 0, 1))
+	var w := (r.size.x - 2.0) * clampf(f, 0, 1)
+	if w > 1.0:
+		var cheio := Rect2(r.position + Vector2(1, 1), Vector2(w, r.size.y - 2.0))
+		camada.draw_rect(cheio, c)
+		camada.draw_rect(Rect2(cheio.position, Vector2(w, cheio.size.y * 0.4)), Color(1, 1, 1, 0.18))
+
+
+# --- Layout da HUD ---------------------------------------------------------------------------------
+
+func _layout_hud() -> void:
+	var s := escala
+	var larg_lat := 292.0 * s
+	if jogador == null:
+		larg_lat = 0.0
+	var lat := Rect2(size.x - larg_lat, 0, larg_lat, size.y)
+	_r["lateral"] = lat
+	var pad := 12.0 * s
+	var mm := larg_lat - pad * 2.0
+	var y := 54.0 * s
+	_r["minimapa"] = Rect2(lat.position.x + pad, y, mm, mm) if jogador else Rect2(size.x - 220 * s, 14 * s, 206 * s, 206 * s)
+	y += mm + 12.0 * s
+	var abas: Array = []
+	var la := (larg_lat - pad * 2.0) / Dados.ABAS.size()
+	for i in Dados.ABAS.size():
+		abas.append(Rect2(lat.position.x + pad + la * i, y, la - 4.0 * s, 30.0 * s))
+	_r["abas"] = abas
+	y += 38.0 * s
+	var itens: Array = []
+	var lt := (larg_lat - pad * 2.0 - 6.0 * s) / 2.0
+	var at := 52.0 * s
+	for i in 12:
+		itens.append(Rect2(lat.position.x + pad + (i % 2) * (lt + 6.0 * s), y + (i / 2) * (at + 6.0 * s), lt, at))
+	_r["itens"] = itens
+	var fim_itens := y + 6 * (at + 6.0 * s)
+	_r["dica"] = Rect2(lat.position.x + pad, fim_itens + 4.0 * s, larg_lat - pad * 2.0, size.y - fim_itens - 16.0 * s)
+	_r["painel"] = Rect2(12.0 * s, size.y - 126.0 * s, minf(540.0 * s, lat.position.x - 24.0 * s), 114.0 * s)
+	_r["topo"] = Rect2(12.0 * s, 10.0 * s, minf(470.0 * s, lat.position.x - 24.0 * s), 42.0 * s)
+
+
+func _item_em(p: Vector2) -> int:
+	var itens: Array = _r.get("itens", [])
+	for i in mini(itens.size(), _itens().size()):
+		if (itens[i] as Rect2).has_point(p):
+			return i
+	return -1
+
+
+func _clique_lateral(p: Vector2) -> void:
+	var abas: Array = _r.get("abas", [])
+	for i in abas.size():
+		if (abas[i] as Rect2).has_point(p):
+			aba = i
+			item_sel = 0
+			Som.ui("mover")
+			return
+	var i := _item_em(p)
+	if i >= 0:
+		_acionar_item(i)
+
+
+# --- Desenho da HUD ----------------------------------------------------------------------------------
+
+func _desenhar_hud() -> void:
+	if _r.is_empty() or _minimapa_tex == null:
+		return
+	var s := escala
+	var c := camada
+	# moldura fina entre as telas divididas
+	if partida.areas.size() > 1:
+		c.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.85), false, 3.0)
+	if jogador == null:
+		var mm0: Rect2 = _r["minimapa"]
+		_caixa(mm0.grow(4 * s), "mm_moldura", FUNDO, OURO_ESCURO, 1, 6, 10)
+		c.draw_texture_rect(_minimapa_tex, mm0, false)
+		_pilula_tempo(Vector2(size.x * 0.5, 26 * s), "Espectador  ·  " + _tempo_txt())
+		_desenhar_mensagens()
+		return
+	var lat: Rect2 = _r["lateral"]
+	var fac: Dictionary = Dados.FACCOES[jogador.faccao]
+	var cor_fac: Color = fac["cor_ui"]
+
+	_desenhar_topo(fac)
+	var amb := ""
+	if partida.ambiente:
+		amb = "   ·   " + partida.ambiente.texto_hora()
+		if partida.ambiente.clima != "limpo":
+			amb += " · " + Ambiente.CLIMAS[partida.ambiente.clima]["nome"]
+	_pilula_tempo(Vector2(lat.position.x * 0.5 + 160 * s, 31 * s), _tempo_txt() + amb + ("   ·   %d FPS" % Engine.get_frames_per_second() if _mostrar_fps else ""))
+
+	# lateral
+	c.draw_rect(lat, Color(0.035, 0.042, 0.058, 0.94))
+	c.draw_rect(Rect2(lat.position, Vector2(2.0 * s, lat.size.y)), OURO_ESCURO)
+	c.draw_rect(Rect2(lat.position + Vector2(2.0 * s, 0), Vector2(10.0 * s, lat.size.y)), Color(0, 0, 0, 0.25))
+	_texto(lat.position + Vector2(14 * s, 36 * s), String(fac["nome"]).to_upper(), 24, OURO, _f_titulo)
+	c.draw_rect(Rect2(lat.position + Vector2(14 * s, 44 * s), Vector2(lat.size.x - 28 * s, 2 * s)), Color(cor_fac, 0.7))
+	var mm: Rect2 = _r["minimapa"]
+	_caixa(mm.grow(3 * s), "mm_moldura2", Color(0, 0, 0, 0.6), OURO_ESCURO, 1, 4)
+	c.draw_texture_rect(_minimapa_tex, mm, false)
+	if partida.nevoa and partida.nevoa.textura.has(jogador.time):
+		c.draw_texture_rect(partida.nevoa.textura[jogador.time], mm, false, Color(0.05, 0.06, 0.09, 0.92))
+	_desenhar_moldura_camera(mm)
+
+	# abas
+	var abas: Array = _r["abas"]
+	for i in abas.size():
+		var r: Rect2 = abas[i]
+		var ativa := i == aba
+		var sob := r.has_point(cursor)
+		if ativa:
+			_caixa(r, "aba_ativa", Color(jogador.cor.darkened(0.45), 0.95), OURO, 1, 6)
+		else:
+			_caixa(r, "aba_sob" if sob else "aba", Color(0.12, 0.14, 0.18, 0.95) if sob else Color(0.08, 0.095, 0.125, 0.95), Color(1, 1, 1, 0.08), 1, 6)
+		_texto(r.position + Vector2(0, r.size.y * 0.66), Dados.ABAS[i]["nome"], 13, Color.WHITE if ativa else TINTA_FRACA, _f_forte, r.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+
+	# itens
+	var itens := _itens()
+	var rects: Array = _r["itens"]
+	var cursor_item := _item_em(cursor)
+	for i in mini(itens.size(), rects.size()):
+		_desenhar_item(rects[i], itens[i], i, (i == item_sel and jogador.dispositivo >= 0) or i == cursor_item)
+	var di := cursor_item if cursor_item >= 0 else item_sel
+	if di >= 0 and di < itens.size():
+		var rd: Rect2 = _r["dica"]
+		var linhas := ceili(mini(itens.size(), rects.size()) / 2.0)
+		if linhas > 0:
+			var fim: float = (rects[(linhas - 1) * 2] as Rect2).end.y + 10.0 * s
+			rd = Rect2(rd.position.x, fim, rd.size.x, minf(rd.end.y - fim, 230.0 * s))
+		_desenhar_dica(rd, itens[di])
+
+	_desenhar_painel()
+	_desenhar_mensagens()
+
+	# caixa de seleção
+	if _caixa_ativa and _caixa_ini.distance_to(cursor) >= 8.0:
+		var r := Rect2(_caixa_ini, cursor - _caixa_ini).abs()
+		c.draw_rect(r, Color(jogador.cor.lightened(0.2), 0.12))
+		c.draw_rect(r, Color(jogador.cor.lightened(0.45), 0.9), false, 1.5)
+	# dicas junto ao cursor
+	if modo == "atacar":
+		_etiqueta(cursor + Vector2(18, -4) * s, "ATACAR", Color("#ff7a5a"))
+	elif modo == "construir":
+		var dica := "  ·  arraste para fazer a linha" if Dados.ESTRUTURAS[tipo_construcao].get("arrastar", false) else ""
+		_etiqueta(cursor + Vector2(20, 30) * s, Dados.nome(tipo_construcao, jogador.faccao) + dica, Color("#bfffc8"))
+	# cursor do controle
+	if jogador.dispositivo >= 0:
+		var k := 13.0 * s
+		var pts := PackedVector2Array([cursor, cursor + Vector2(k * 0.35, k * 1.25), cursor + Vector2(k * 0.62, k * 0.75), cursor + Vector2(k * 1.2, k * 0.6)])
+		c.draw_colored_polygon(pts, jogador.cor.lightened(0.25))
+		c.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color.BLACK, 1.5)
+		if _lt:
+			c.draw_arc(cursor, 14.0 * s, 0, TAU, 24, Color("#ff6a4a"), 2.0)
+
+
+func _desenhar_topo(fac: Dictionary) -> void:
+	var s := escala
+	var r: Rect2 = _r["topo"]
+	_caixa(r, "topo", FUNDO, Color(OURO_ESCURO, 0.9), 1, 8, 12)
+	camada.draw_rect(Rect2(r.position + Vector2(8 * s, r.size.y - 2 * s), Vector2(r.size.x - 16 * s, 2 * s)), Color(jogador.cor, 0.85))
+	var y := r.position.y + r.size.y * 0.66
+	var x := r.position.x + 14 * s
+	# brasão (losango com a cor do jogador)
+	var cb := Vector2(x + 8 * s, r.position.y + r.size.y * 0.5)
+	camada.draw_colored_polygon(PackedVector2Array([cb + Vector2(0, -9) * s, cb + Vector2(8, 0) * s, cb + Vector2(0, 9) * s, cb + Vector2(-8, 0) * s]), jogador.cor)
+	camada.draw_polyline(PackedVector2Array([cb + Vector2(0, -9) * s, cb + Vector2(8, 0) * s, cb + Vector2(0, 9) * s, cb + Vector2(-8, 0) * s, cb + Vector2(0, -9) * s]), OURO, 1.2)
+	x += 24 * s
+	_texto(Vector2(x, y), jogador.nome, 16, (fac["cor_ui"] as Color).lightened(0.2), _f_forte)
+	x += 112 * s
+	_icone_moeda(Vector2(x, r.position.y + r.size.y * 0.5), 9 * s)
+	_texto(Vector2(x + 15 * s, y), str(jogador.ouro), 19, Color("#ffd870"), _f_forte)
+	x += 112 * s
+	var cheio := jogador.pop >= jogador.pop_max
+	_icone_pop(Vector2(x, r.position.y + r.size.y * 0.5), 9 * s, Color("#ff7a5a") if cheio else Color("#a8d0ff"))
+	_texto(Vector2(x + 15 * s, y), "%d / %d" % [jogador.pop, jogador.pop_max], 19, Color("#ff8a6a") if cheio else TINTA, _f_forte)
+
+
+func _pilula_tempo(centro: Vector2, txt: String) -> void:
+	var s := escala
+	var larg := _f_forte.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(15 * s)).x + 44 * s
+	var r := Rect2(centro - Vector2(larg * 0.5, 15 * s), Vector2(larg, 30 * s))
+	_caixa(r, "pilula", FUNDO, Color(OURO_ESCURO, 0.7), 1, 15, 8)
+	_icone_relogio(r.position + Vector2(17 * s, 15 * s), 6.5 * s, OURO)
+	_texto(r.position + Vector2(29 * s, 20.5 * s), txt, 15, Color("#efe4cc"), _f_forte)
+
+
+func _etiqueta(p: Vector2, txt: String, cor: Color) -> void:
+	var s := escala
+	var larg := _f_forte.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 * s)).x + 16 * s
+	_caixa(Rect2(p - Vector2(0, 16 * s), Vector2(larg, 22 * s)), "etiqueta", Color(0, 0, 0, 0.7), Color(cor, 0.5), 1, 5)
+	_texto(p + Vector2(8 * s, 0), txt, 13, cor, _f_forte)
+
+
+func _desenhar_item(r: Rect2, t: String, i: int, destaque: bool) -> void:
+	var s := escala
+	var inf := Dados.info(t)
+	var liberado := jogador.requisito_ok(t)
+	var custo: int = inf.get("custo", 0)
+	var pode := liberado and jogador.ouro >= custo
+	var construindo := modo == "construir" and t == tipo_construcao
+	var borda := OURO if destaque else (Color("#7fe08a") if construindo else Color(1, 1, 1, 0.07))
+	var fundo := Color(0.11, 0.13, 0.17, 0.96) if destaque else Color(0.075, 0.09, 0.12, 0.96)
+	if not liberado:
+		fundo = Color(0.05, 0.055, 0.07, 0.96)
+	_caixa(r, "item_%s_%s_%s" % [destaque, liberado, construindo], fundo, borda, 2 if (destaque or construindo) else 1, 7, 4 if destaque else 0)
+	# retrato
+	var lado := r.size.y - 10 * s
+	var rr := Rect2(r.position + Vector2(5 * s, 5 * s), Vector2(lado, lado))
+	_retrato(rr, t, jogador.faccao, jogador.cor, not liberado)
+	if not liberado:
+		_icone_cadeado(rr.get_center() + Vector2(0, 2 * s), 8 * s, Color(0.85, 0.85, 0.9, 0.9))
+	# textos
+	var x := rr.end.x + 8 * s
+	var larg_txt := r.end.x - x - 4 * s
+	_texto(Vector2(x, r.position.y + 21 * s), Dados.nome(t, jogador.faccao), 13, TINTA if liberado else Color("#5a6070"), _f_forte, larg_txt)
+	_icone_moeda(Vector2(x + 6 * s, r.position.y + 37 * s), 5.5 * s)
+	var cor_custo := Color("#ffd870") if pode else (Color("#ff7a5a") if liberado else Color("#5a6070"))
+	_texto(Vector2(x + 15 * s, r.position.y + 42 * s), str(custo), 13, cor_custo, _f_forte)
+	# tecla de atalho
+	if jogador.dispositivo == -1 and i < NOMES_TECLAS.size():
+		var rk := Rect2(Vector2(r.end.x - 19 * s, r.end.y - 19 * s), Vector2(15 * s, 15 * s))
+		_caixa(rk, "tecla", Color(0, 0, 0, 0.5), Color(1, 1, 1, 0.15), 1, 3)
+		_texto(rk.position + Vector2(0, 11.5 * s), NOMES_TECLAS[i], 10, TINTA_FRACA, _f_forte, rk.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	if Dados.eh_unidade(t):
+		var tem := jogador.contar(t)
+		if tem > 0:
+			_texto(Vector2(x + 52 * s, r.position.y + 42 * s), "· %d" % tem, 12, TINTA_FRACA)
+		var n := partida.na_fila(jogador, t)
+		if n > 0:
+			var rb := Rect2(Vector2(rr.end.x - 16 * s, rr.position.y - 3 * s), Vector2(19 * s, 17 * s))
+			_caixa(rb, "fila", Color("#3f8f3f"), Color("#bfffbf"), 1, 8)
+			_texto(rb.position + Vector2(0, 12.5 * s), str(n), 11, Color.WHITE, _f_forte, rb.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+			var p := partida.progresso_treino(jogador, t)
+			_barra(Rect2(Vector2(rr.position.x, r.end.y - 6 * s), Vector2(r.size.x - 10 * s, 4 * s)), p, Color("#8fe05f"))
+
+
+func _desenhar_dica(r: Rect2, t: String) -> void:
+	var s := escala
+	if r.size.y < 40 * s:
+		return
+	_caixa(r, "dica", Color(0.06, 0.07, 0.095, 0.96), Color(OURO_ESCURO, 0.6), 1, 8)
+	var inf := Dados.info(t)
+	var x := r.position.x + 12 * s
+	var largura := r.size.x - 24 * s
+	var y := r.position.y + 24 * s
+	_texto(Vector2(x, y), Dados.nome(t, jogador.faccao), 17, OURO, _f_titulo, largura)
+	var custo: int = inf.get("custo", 0)
+	_icone_moeda(Vector2(r.end.x - 52 * s, y - 5 * s), 6 * s)
+	_texto(Vector2(r.end.x - 43 * s, y), str(custo), 13, Color("#ffd870"), _f_forte)
+	y += 10 * s
+	camada.draw_rect(Rect2(x, y, largura, 1), Color(1, 1, 1, 0.08))
+	y += 8 * s
+	var linhas: Array = []  # [texto, cor]
+	if inf.has("desc"):
+		linhas.append([inf["desc"], Color("#c8ccd6")])
+	if Dados.eh_unidade(t):
+		linhas.append(["Vida %d  ·  Pop %d  ·  Armadura %s" % [inf["hp"], inf["pop"], inf["armadura"]], TINTA_FRACA])
+		if inf.get("dano", 0) > 0:
+			linhas.append(["Dano %d (%s)  ·  Alcance %.0f" % [inf["dano"], inf.get("tipo_dano", ""), inf.get("alcance", 0)], TINTA_FRACA])
+		if inf.has("cura"):
+			linhas.append(["Cura %d em área" % inf["cura"], Color("#9fe8a8")])
+	else:
+		linhas.append(["Vida %d  ·  Construção %ds" % [inf["hp"], int(inf["tempo"])], TINTA_FRACA])
+		if inf.has("dano"):
+			linhas.append(["Dano %d (%s)  ·  Alcance %.0f" % [inf["dano"], inf.get("tipo_dano", ""), inf.get("alcance_ataque", inf.get("alcance", 0))], TINTA_FRACA])
+		if inf.get("guarnicao", 0) > 0:
+			linhas.append(["Guarnição: %d soldados de longe" % inf["guarnicao"], Color("#8fdcff")])
+	var req := Dados.requisito(t)
+	if req != "" and not jogador.tem_predio(req):
+		linhas.append(["Requer: %s" % Dados.nome(req, jogador.faccao), Color("#ff9a7a")])
+	for l in linhas:
+		var tam := int(12 * s)
+		var alt := _f_normal.get_multiline_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, largura, tam).y
+		if y + alt > r.end.y - 6 * s:
+			break
+		camada.draw_multiline_string(_f_normal, Vector2(x, y + tam), l[0], HORIZONTAL_ALIGNMENT_LEFT, largura, tam, -1, l[1])
+		y += alt + 4 * s
+
+
+func _desenhar_acoes(topo_painel: float) -> void:
+	var s := escala
+	var acoes := _acoes()
+	var rects: Array = []
+	var x := 12.0 * s
+	var y := topo_painel - 46.0 * s
+	var sob := -1
+	for i in acoes.size():
+		var a: Dictionary = acoes[i]
+		var larg := maxf(150.0 * s, _f_forte.get_string_size(a["nome"], HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 * s)).x + 74.0 * s)
+		var r := Rect2(x, y, larg, 38.0 * s)
+		rects.append(r)
+		x += larg + 8.0 * s
+		var custo: int = a["custo"]
+		var pode := jogador.ouro >= custo
+		var dentro := r.has_point(cursor)
+		if dentro:
+			sob = i
+		_caixa(r, "acao_%s_%s" % [dentro, pode], Color(0.12, 0.14, 0.18, 0.96) if dentro else Color(0.07, 0.085, 0.11, 0.94),
+			OURO if dentro else Color(OURO_ESCURO, 0.7), 2 if dentro else 1, 7, 8)
+		_texto(r.position + Vector2(10 * s, 16 * s), a["nome"], 13, TINTA if pode else Color("#8a8f9a"), _f_forte, r.size.x - 44 * s)
+		if custo > 0:
+			_icone_moeda(r.position + Vector2(16 * s, 28 * s), 5 * s)
+			_texto(r.position + Vector2(25 * s, 32.5 * s), str(custo), 12, Color("#ffd870") if pode else Color("#ff7a5a"), _f_forte)
+		var rk := Rect2(Vector2(r.end.x - 22 * s, r.position.y + 11 * s), Vector2(16 * s, 16 * s))
+		_caixa(rk, "tecla", Color(0, 0, 0, 0.5), Color(1, 1, 1, 0.15), 1, 3)
+		var tecla: String = NOMES_ACOES[i] if jogador.dispositivo == -1 else ["◀", "▲", "▶"][i]
+		_texto(rk.position + Vector2(0, 12 * s), tecla, 10, TINTA_FRACA, _f_forte, rk.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	_r["acoes"] = rects
+	# poder da facção (T), acima dos botões da seleção
+	var pw: Dictionary = Dados.PODERES.get(jogador.faccao, {})
+	if not pw.is_empty():
+		var pronto := jogador.t_poder <= 0.0
+		var txt: String = pw["nome"] + ("  ·  pronto!" if pronto else "  ·  %ds" % ceili(jogador.t_poder))
+		var lp := _f_forte.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 * s)).x + 44 * s
+		var rp := Rect2(12.0 * s, y - (44.0 * s if not acoes.is_empty() else 0.0), lp, 34.0 * s)
+		_r["poder"] = rp
+		var dentro_p := rp.has_point(cursor)
+		_caixa(rp, "poder_%s_%s" % [pronto, dentro_p], Color(0.16, 0.12, 0.05, 0.95) if pronto else Color(0.07, 0.08, 0.1, 0.9),
+			OURO if pronto else Color(1, 1, 1, 0.12), 2 if (pronto or dentro_p) else 1, 7, 6 if pronto else 0)
+		var frac := 1.0 - jogador.t_poder / float(pw["recarga"])
+		if not pronto:
+			camada.draw_rect(Rect2(rp.position + Vector2(2, rp.size.y - 5 * s), Vector2((rp.size.x - 4) * clampf(frac, 0.0, 1.0), 3 * s)), Color(OURO, 0.7))
+		_texto(rp.position + Vector2(10 * s, 22 * s), txt, 13, Color("#ffd870") if pronto else TINTA_FRACA, _f_forte)
+		var rkp := Rect2(Vector2(rp.end.x - 22 * s, rp.position.y + 9 * s), Vector2(16 * s, 16 * s))
+		_caixa(rkp, "tecla", Color(0, 0, 0, 0.5), Color(1, 1, 1, 0.15), 1, 3)
+		_texto(rkp.position + Vector2(0, 12 * s), "T" if jogador.dispositivo == -1 else "▼", 10, TINTA_FRACA, _f_forte, rkp.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		if dentro_p and sob < 0:
+			var rdp := Rect2(rp.position.x, rp.position.y - 44 * s, 380 * s, 38 * s)
+			_caixa(rdp, "dica_acao", Color(0.04, 0.05, 0.07, 0.95), Color(OURO_ESCURO, 0.6), 1, 6)
+			camada.draw_multiline_string(_f_normal, rdp.position + Vector2(10 * s, 22 * s), pw["desc"], HORIZONTAL_ALIGNMENT_LEFT, rdp.size.x - 20 * s, int(12 * s), -1, Color("#d8dce4"))
+	if sob >= 0:
+		var d: String = acoes[sob]["desc"]
+		var rr: Rect2 = rects[sob]
+		var larg_d := minf(360.0 * s, _f_normal.get_string_size(d, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * s)).x + 24 * s)
+		var alt := _f_normal.get_multiline_string_size(d, HORIZONTAL_ALIGNMENT_LEFT, larg_d - 20 * s, int(12 * s)).y + 16 * s
+		var rd := Rect2(rr.position.x, rr.position.y - alt - 6 * s, larg_d, alt)
+		_caixa(rd, "dica_acao", Color(0.04, 0.05, 0.07, 0.95), Color(OURO_ESCURO, 0.6), 1, 6)
+		camada.draw_multiline_string(_f_normal, rd.position + Vector2(10 * s, 8 * s + 12 * s), d, HORIZONTAL_ALIGNMENT_LEFT, larg_d - 20 * s, int(12 * s), -1, Color("#d8dce4"))
+
+
+func _desenhar_painel() -> void:
+	if selecao.is_empty():
+		_desenhar_acoes(size.y - 4.0 * escala)
+		return
+	var s := escala
+	var r: Rect2 = _r["painel"]
+	if selecao.size() > 1:
+		var tipos := {}
+		for x in selecao:
+			tipos[x.tipo] = true
+		r.size.x = minf(r.size.x, maxf(230.0 * s, 28.0 * s + tipos.size() * 56.0 * s))
+		r.size.y = 104.0 * s
+		r.position.y = size.y - r.size.y - 12.0 * s
+	_caixa(r, "painel", FUNDO, Color(OURO_ESCURO, 0.8), 1, 10, 14)
+	_desenhar_acoes(r.position.y)
+	var e: Entidade = selecao[0]
+	var lado := r.size.y - 20 * s
+	var rr := Rect2(r.position + Vector2(10 * s, 10 * s), Vector2(lado, lado))
+	var x0 := rr.end.x + 14 * s
+	var largura := r.end.x - x0 - 12 * s
+	if selecao.size() == 1:
+		var faccao := e.jogador.faccao if e.jogador else ""
+		var cor_j := e.jogador.cor if e.jogador else Color("#ffd23f")
+		if e is Mina:
+			_caixa(rr, "retrato", Color(0.1, 0.12, 0.16, 1.0), Color(0, 0, 0, 0), 0, 5)
+			_icone_moeda(rr.get_center(), lado * 0.28)
+		elif e is Ponte:
+			_caixa(rr, "retrato", Color(0.1, 0.12, 0.16, 1.0), Color(0, 0, 0, 0), 0, 5)
+			for k in 4:
+				camada.draw_rect(Rect2(rr.position + Vector2(8 * s + k * (lado - 16 * s) / 4.0, lado * 0.45), Vector2((lado - 16 * s) / 4.0 - 2 * s, lado * 0.14)), Color("#8a6038"))
+		else:
+			_retrato(rr, e.tipo, faccao, cor_j)
+		camada.draw_rect(Rect2(rr.position + Vector2(0, rr.size.y - 3 * s), Vector2(rr.size.x, 3 * s)), cor_j)
+		var nome := Dados.nome(e.tipo, faccao) if e.tipo != "mina" else "Mina de Ouro"
+		if e is Ponte:
+			var pt := e as Ponte
+			nome = "Ponte caída" if pt.destruida else "Ponte"
+			if pt.reconstruindo > 0.0:
+				nome = "Ponte (reconstruindo %ds)" % ceili(pt.reconstruindo)
+		var y := r.position.y + 30 * s
+		_texto(Vector2(x0, y), nome, 22, OURO, _f_titulo, largura)
+		if e.jogador:
+			_texto(Vector2(x0, y), e.jogador.nome, 13, cor_j.lightened(0.3), _f_forte, largura, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 14 * s
+		if e is Mina:
+			var mi := e as Mina
+			_barra(Rect2(x0, y, largura, 12 * s), float(mi.ouro) / maxf(1.0, mi.ouro_inicial), Color("#e8b830"))
+			_texto(Vector2(x0, y + 32 * s), "Ouro restante: %d / %d" % [mi.ouro, mi.ouro_inicial], 13, Color("#ffd870"), _f_forte)
+			return
+		_barra(Rect2(x0, y, largura, 12 * s), e.hp / e.hp_max)
+		_texto(Vector2(x0, y + 10.5 * s), "%d / %d" % [int(e.hp), int(e.hp_max)], 10, Color(1, 1, 1, 0.9), _f_forte, largura, HORIZONTAL_ALIGNMENT_CENTER)
+		y += 34 * s
+		if e is Estrutura:
+			var est := e as Estrutura
+			if not est.construida:
+				_texto(Vector2(x0, y), "Construindo…  %d%%" % int(est.progresso * 100), 13, Color("#bfffc8"), _f_forte)
+				_barra(Rect2(x0, y + 7 * s, largura, 5 * s), est.progresso, Color("#8fe05f"))
+			elif not est.fila.is_empty():
+				var txt := "Treinando: " + ", ".join(est.fila.map(func(t: String) -> String: return Dados.UNIDADES[t]["nome"]))
+				_texto(Vector2(x0, y), txt, 13, Color("#bfffc8"), _f_forte, largura)
+				_barra(Rect2(x0, y + 7 * s, largura, 5 * s), est.progresso_fila(), Color("#8fe05f"))
+			if est.capacidade_guarnicao() > 0:
+				y += 24 * s
+				var dica := "   (G / Select: esvaziar)" if not est.guarnicao.is_empty() and e.jogador == jogador else ""
+				_texto(Vector2(x0, y), "Guarnição %d / %d%s" % [est.guarnicao.size(), est.capacidade_guarnicao(), dica], 13, Color("#8fdcff"))
+		elif e is Unidade:
+			var u := e as Unidade
+			var info_txt := "Dano %d  ·  Alcance %.0f  ·  Armadura %s" % [int(u.dano), u.alcance, u.armadura]
+			if u.eh_coletor():
+				info_txt = "Carregando %d de ouro" % u.carga
+			if u.guarnicao != null:
+				info_txt += "  ·  Na guarnição (+alcance)"
+			_texto(Vector2(x0, y), info_txt, 13, Color("#c8ccd6"), null, largura)
+			var extra := ""
+			if u.heroi:
+				extra = "Herói · Nível %d · %d abates" % [u.nivel(), u.abates]
+			elif u.estrelas > 0:
+				extra = "Veterano: %d estrela%s · %d abates" % [u.estrelas, "s" if u.estrelas > 1 else "", u.abates]
+			elif u.abates > 0:
+				extra = "%d abates (estrela com %d)" % [u.abates, Dados.ESTRELAS[0]]
+			if u.formacao > 0:
+				extra += ("  ·  " if extra != "" else "") + "Formação " + NOMES_FORMACAO[u.formacao]
+			if u.voa:
+				extra += ("  ·  " if extra != "" else "") + "Voa"
+			if extra != "":
+				_texto(Vector2(x0, y + 20 * s), extra, 12, Color("#ffd870"), _f_forte, largura)
+	else:
+		# vários: retrato de cada tipo com a quantidade
+		var contagem := {}
+		var ordem: Array = []
+		for x in selecao:
+			if not contagem.has(x.tipo):
+				ordem.append(x.tipo)
+			contagem[x.tipo] = contagem.get(x.tipo, 0) + 1
+		_texto(Vector2(r.position.x + 14 * s, r.position.y + 26 * s), "%d selecionados" % selecao.size(), 18, OURO, _f_titulo)
+		var lado_m := 50.0 * s
+		var x := r.position.x + 14 * s
+		var y := r.position.y + 38 * s
+		for t in ordem:
+			if x + lado_m > r.end.x - 8 * s:
+				break
+			var rm := Rect2(x, y, lado_m, lado_m)
+			_retrato(rm, t, jogador.faccao, jogador.cor)
+			var rb := Rect2(Vector2(rm.end.x - 20 * s, rm.end.y - 15 * s), Vector2(22 * s, 16 * s))
+			_caixa(rb, "contagem", Color(0, 0, 0, 0.75), Color(1, 1, 1, 0.2), 1, 4)
+			_texto(rb.position + Vector2(0, 12 * s), str(contagem[t]), 11, Color.WHITE, _f_forte, rb.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+			x += lado_m + 6 * s
+
+
+func _desenhar_mensagens() -> void:
+	var s := escala
+	var largura: float = _r.get("lateral", Rect2(size, Vector2.ZERO)).position.x if jogador else size.x
+	var y := 78.0 * s
+	for m in mensagens:
+		var a := clampf(m["t"], 0.0, 1.0)
+		var cor: Color = m["cor"]
+		var txt: String = m["texto"]
+		var larg := _f_forte.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(15 * s)).x + 36 * s
+		var r := Rect2(Vector2((largura - larg) * 0.5, y - 20 * s), Vector2(larg, 30 * s))
+		camada.draw_style_box(_estilo("msg", Color(0.03, 0.035, 0.05, 0.82), Color(cor, 0.55), 1, 15), r)
+		cor.a = a
+		camada.modulate.a = 1.0
+		_texto(Vector2(r.position.x, y), txt, 15, cor, _f_forte, larg, HORIZONTAL_ALIGNMENT_CENTER)
+		y += 36.0 * s
+
+
+func _desenhar_moldura_camera(mm: Rect2) -> void:
+	var vista := Vector2(_r["lateral"].position.x, size.y)
+	var cantos := [Vector2.ZERO, Vector2(vista.x, 0), vista, Vector2(0, vista.y)]
+	var pts := PackedVector2Array()
+	for p in cantos:
+		var g := chao(p)
+		pts.append(mm.position + Vector2(g.x / partida.mapa.largura, g.z / partida.mapa.altura) * mm.size)
+	pts.append(pts[0])
+	for i in pts.size():
+		pts[i] = pts[i].clamp(mm.position, mm.end)
+	camada.draw_polyline(pts, Color(1, 1, 1, 0.85), 1.4)
+
+
+func _tempo_txt() -> String:
+	var t := int(partida.tempo)
+	return "%02d:%02d" % [t / 60, t % 60]
