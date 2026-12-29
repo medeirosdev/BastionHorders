@@ -11,7 +11,7 @@ extends Node3D
 ## cantos são iguais (justo para 1v1 e 2v2). Depois os caminhos entre bases,
 ## centro e expansões são cavados, criando pontes e rampas onde precisam.
 
-enum Terreno { GRAMA, AGUA, ROCHA, ARVORE, PONTE, ABISMO, RAMPA }
+enum Terreno { GRAMA, AGUA, ROCHA, ARVORE, PONTE, ABISMO, RAMPA, LAVA }
 
 const CHUNK := 16
 const VOXEL := 0.5  # 2 voxels por célula no terreno
@@ -25,8 +25,9 @@ const TIPOS := {
 	"montanhas": {"nome": "Passo Nevado", "bioma": "neve", "desc": "Cordilheiras com passagens estreitas."},
 	"canion": {"nome": "Cânion Rubro", "bioma": "deserto", "desc": "Mesas de pedra, abismos e pontes."},
 	"ilhas": {"nome": "Arquipélago", "bioma": "tropical", "desc": "Ilhas ligadas por pontes."},
+	"vulcao": {"nome": "Caldeira de Brasa", "bioma": "cinzas", "desc": "Um vulcão no meio: a lava fecha caminhos e deixa minas ricas."},
 }
-const ORDEM_TIPOS := ["vale", "rio", "planaltos", "montanhas", "canion", "ilhas"]
+const ORDEM_TIPOS := ["vale", "rio", "planaltos", "montanhas", "canion", "ilhas", "vulcao"]
 
 const BIOMAS := {
 	"verde": {"grama_a": "#557f3a", "grama_b": "#6a9444", "terra": "#6b5236", "estrada": "#8a7048",
@@ -44,6 +45,9 @@ const BIOMAS := {
 	"tropical": {"grama_a": "#4f9a3a", "grama_b": "#66ae44", "terra": "#7a5a36", "estrada": "#c0a870",
 		"rocha": "#7a7a70", "rocha_b": "#66665e", "areia": "#e8d49a", "agua": Color(0.15, 0.65, 0.75, 0.7),
 		"arvores": ["palmeira_0", "palmeira_1", "arvore_0"], "flores": ["flor_0", "flor_2", "capim"], "neve": false},
+	"cinzas": {"grama_a": "#6e6458", "grama_b": "#807260", "terra": "#4e3a2e", "estrada": "#8a6a4c",
+		"rocha": "#544a46", "rocha_b": "#3e3634", "areia": "#7a6a58", "agua": Color(0.22, 0.4, 0.45, 0.8),
+		"arvores": ["arvore_seca", "pinheiro_0", "arvore_seca"], "flores": ["capim_seco"], "neve": false},
 }
 
 ## Mapa em jogo (para as consultas estáticas de altura).
@@ -199,7 +203,15 @@ func _gerar(sem: int, dois_contra_dois: bool) -> void:
 		_por_mina(b + Vector2i(-dx * 1, dz * 8), 2500)
 	for c in expansoes:
 		_por_mina(c, 4000)
-	_por_mina(centro, 6000)
+	if tipo == "vulcao":
+		_limpar_circulo(centro, 9.0)
+		for x in range(centro.x - 6, centro.x + 7):
+			for z in range(centro.y - 6, centro.y + 7):
+				if Vector2(x - centro.x + 0.5, z - centro.y + 0.5).length() < 5.6:
+					terreno[_i(Vector2i(x, z))] = Terreno.ROCHA
+					nivel[_i(Vector2i(x, z))] = 0
+	else:
+		_por_mina(centro, 6000)
 
 	_calcular_alturas()
 
@@ -276,7 +288,18 @@ func _quadrante(x: int, z: int, meia: int, dois_contra_dois: bool) -> Vector2i:
 					t = Terreno.ARVORE
 				elif n1 < -0.6:
 					t = Terreno.ROCHA
-	if tipo in ["vale", "rio", "planaltos", "canion"] and (x < 2 or z < 2):
+		"vulcao":
+			if n3 > 0.3 and d_base > 13 and d_centro > 12:
+				lv = 1
+			if d_centro < 5.5:
+				t = Terreno.ROCHA
+			elif lv == 0 and n2 > 0.55 and d_centro > 14:
+				t = Terreno.AGUA
+			elif n1 > 0.4:
+				t = Terreno.ARVORE
+			elif n1 < -0.5 and d_centro > 10:
+				t = Terreno.ROCHA
+	if tipo in ["vale", "rio", "planaltos", "canion", "vulcao"] and (x < 2 or z < 2):
 		t = Terreno.ARVORE if tipo != "canion" else Terreno.ROCHA
 	return Vector2i(t, lv)
 
@@ -438,6 +461,11 @@ func _calcular_alturas() -> void:
 		var h := VoxelBuilder.aleatorio(Vector3i(i % largura, 7, i / largura), semente)
 		if tipo == "montanhas":
 			alt_rocha[i] = mini(22, 3 + dist[i] * 3 + int(h * 3.0))
+		elif tipo == "vulcao" and Vector2(i % largura - largura / 2 + 0.5, i / largura - altura / 2 + 0.5).length() < 5.6:
+			var dc := Vector2(i % largura - largura / 2 + 0.5, i / largura - altura / 2 + 0.5).length()
+			alt_rocha[i] = mini(15, 3 + dist[i] * 3 + int(h * 1.5))
+			if dc < 2.2:
+				alt_rocha[i] = 10 + int(h * 1.5)  # cratera
 		else:
 			alt_rocha[i] = mini(7, 1 + dist[i] + int(h * 2.5))
 
@@ -535,6 +563,20 @@ static func altura_celula(c: Vector2i) -> float:
 	if atual == null or not atual.dentro(c):
 		return 0.0
 	return atual.alt[c.y * atual.largura + c.x]
+
+
+## Altura do topo visível da célula: igual a altura_celula, menos nas rochas,
+## onde é o alto da montanha (os canos passam por cima dela).
+static func topo_celula(c: Vector2i) -> float:
+	if atual == null or not atual.dentro(c):
+		return 0.0
+	if atual.terreno[c.y * atual.largura + c.x] != Terreno.ROCHA:
+		return altura_celula(c)
+	var h := 0
+	for sx in 2:
+		for sz in 2:
+			h = maxi(h, atual._topo_voxel(c.x * 2 + sx, c.y * 2 + sz))
+	return h * VOXEL
 
 
 ## Altura do chão num ponto do mundo (suave nas rampas).
@@ -954,8 +996,15 @@ func _topo_voxel(vx: int, vz: int) -> int:
 			return nivel[i] * 3 + alt_rocha[i]
 		Terreno.RAMPA:
 			return roundi(_altura((vx + 0.5) * VOXEL, (vz + 0.5) * VOXEL) / VOXEL)
+		Terreno.LAVA:
+			return nivel[i] * 3 - 1
 		_:
 			return nivel[i] * 3
+
+
+## Cratera do vulcão (topo da rocha vira lava acesa).
+func eh_cratera(c: Vector2i) -> bool:
+	return tipo == "vulcao" and Vector2(c.x - largura / 2 + 0.5, c.y - altura / 2 + 0.5).length() < 2.2
 
 
 func _tv(vx: int, vz: int) -> int:
@@ -1002,8 +1051,15 @@ func _malha_chunk(cx: int, cz: int) -> ArrayMesh:
 							cor_topo = Color("#1a1614")
 						Terreno.ROCHA:
 							cor_topo = rocha.lerp(rocha_b, n)
-							if bioma["neve"] or topo - nivel[i] * 3 >= 10:
+							if tipo == "vulcao":
+								if eh_cratera(c):
+									cor_topo = Color("#ff7a1a").lerp(Color("#ffc23a"), n)
+							elif bioma["neve"] or topo - nivel[i] * 3 >= 10:
 								cor_topo = neve
+						Terreno.LAVA:
+							cor_topo = Color("#ff5a12").lerp(Color("#ffb02a"), n)
+							if rnd > 0.78:
+								cor_topo = Color("#4a2620")  # casca escura boiando
 						_:
 							cor_topo = verde_a.lerp(verde_b, n)
 							if rnd > 0.93:
@@ -1028,7 +1084,14 @@ func _malha_chunk(cx: int, cz: int) -> ArrayMesh:
 								cor = rocha.lerp(rocha_b, 0.5 + 0.5 * sin(y * 1.7 + n * 2.0)).lerp(terra, 0.25 if tipo == "canion" else 0.0)
 							if y < -4:
 								cor = cor.darkened(clampf((-4 - y) * 0.12, 0.0, 0.7))
-						v.por(Vector3i(vx, y, vz), cor)
+						var brilho := 0.0
+						if y == topo - 1 and (t == Terreno.LAVA or (t == Terreno.ROCHA and eh_cratera(c))):
+							brilho = 0.4 if cor.r < 0.5 else 1.8
+						elif t == Terreno.ROCHA and tipo == "vulcao" and y < topo - 1 and rnd > 0.9 and (y + vx) % 4 == 0 \
+								and Vector2(x - largura / 2 + 0.5, z - altura / 2 + 0.5).length() < 5.6:
+							cor = Color("#ff6a1a")  # veios de lava no cone
+							brilho = 1.2
+						v.por(Vector3i(vx, y, vz), cor, brilho)
 					# ponte: tábuas, corrimão e pilares
 					if t == Terreno.PONTE:
 						var yd := nivel[i] * 3 - 1
@@ -1160,6 +1223,7 @@ func imagem_minimapa() -> Image:
 				Terreno.ABISMO: cor = Color("#141010")
 				Terreno.PONTE: cor = Color("#8a6038")
 				Terreno.RAMPA: cor = Color(bioma["estrada"])
+				Terreno.LAVA: cor = Color("#ff6a1a")
 				_:
 					cor = grama.lightened(0.1 * nivel[i])
 					if caminhavel[i] == 0:

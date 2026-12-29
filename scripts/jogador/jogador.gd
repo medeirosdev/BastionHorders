@@ -126,7 +126,7 @@ func avisar_ataque(tempo: float, pos := Vector3.INF) -> void:
 		_t_msg_ataque = tempo
 		avisar("Sua base está sob ataque!", Color("#ff6a4a"), pos)
 		if humano:
-			Som.tocar("alerta", null, -4.0)
+			Som.tocar("trompa", null, -6.0, 1.0, 0.02)
 
 
 ## Multiplicador do tempo de treino (facção).

@@ -17,7 +17,8 @@ const FOCINHO := Color("#2a2420")
 const MODELOS := ["anao_minerador", "anao_machado", "anao_besteiro", "anao_martelo", "anao_runista",
 	"canhao_vapor", "anao_batedor", "carneiro_guerra", "dirigivel", "anao_minador", "rei_bigorna",
 	"fera_catador", "fera_lobo", "fera_dardos", "fera_urso", "fera_xama", "rino_ariete",
-	"fera_corredor", "montador_lobo", "gaviao", "fera_toupeira", "alfa", "lobo"]
+	"fera_corredor", "montador_lobo", "gaviao", "fera_toupeira", "alfa", "lobo",
+	"cervo", "javali", "lobo_cinza"]
 
 
 static func existe(nome: String) -> bool:
@@ -49,6 +50,9 @@ static func builder(nome: String, cor: Color) -> VoxelBuilder:
 		"fera_toupeira": return fera_toupeira(cor)
 		"alfa": return alfa(cor)
 		"lobo": return lobo(cor)
+		"cervo": return cervo()
+		"javali": return javali()
+		"lobo_cinza": return lobo_cinza()
 	return null
 
 
@@ -58,7 +62,7 @@ static func configurar(rig: RigVoxel, nome: String) -> void:
 		"canhao_vapor":
 			rig.estilo_morte = RigVoxel.Morte.EXPLODIR
 			rig.velocidade = 0.7
-		"carneiro_guerra", "montador_lobo", "rino_ariete", "lobo":
+		"carneiro_guerra", "montador_lobo", "rino_ariete", "lobo", "cervo", "javali", "lobo_cinza":
 			rig.locomocao = RigVoxel.Locomocao.QUADRUPEDE
 			rig.velocidade = 1.15 if nome != "rino_ariete" else 0.85
 		"dirigivel", "gaviao":
@@ -640,4 +644,69 @@ static func alfa(cor: Color) -> VoxelBuilder:
 		v.caixa(Vector3i(x, 4, 0), Vector3i(x, 4, 7), CriaturasVoxel.MADEIRA)
 		v.caixa(Vector3i(x, 2, 6), Vector3i(x, 6, 8), OSSO)
 		v.por(Vector3i(x, 4, 9), Color("#c84a3a"))
+	return v
+
+
+
+# --- Fauna selvagem (neutra) ----------------------------------------------------------
+
+static func cervo() -> VoxelBuilder:
+	var v := VoxelBuilder.new(S)
+	var pelo := Color("#9a6a3e")
+	var claro := Color("#e8d8b8")
+	var chifre := Color("#d8c8a0")
+	v.parte("corpo", Vector3(0, 8, 0))
+	v.caixa(Vector3i(-2, 7, -5), Vector3i(1, 10, 4), pelo)
+	v.caixa(Vector3i(-1, 7, -4), Vector3i(0, 7, 3), claro)  # barriga
+	for p in [Vector3i(-2, 10, -2), Vector3i(1, 10, 0), Vector3i(-2, 9, 2), Vector3i(1, 9, -3)]:
+		v.por(p, claro)  # pintas
+	v.caixa(Vector3i(-1, 9, -6), Vector3i(0, 10, -6), claro)  # rabinho branco
+	v.parte("cabeca_bicho", Vector3(0, 11, 4), "corpo")
+	v.caixa(Vector3i(-1, 10, 4), Vector3i(0, 13, 5), pelo)  # pescoço
+	v.caixa(Vector3i(-1, 13, 5), Vector3i(0, 15, 8), pelo)
+	v.caixa(Vector3i(-1, 13, 9), Vector3i(0, 14, 9), pelo.darkened(0.15))
+	v.por(Vector3i(-1, 13, 10), FOCINHO)
+	v.por(Vector3i(0, 13, 10), FOCINHO)
+	v.por(Vector3i(-2, 15, 7), Color("#1a1410"))
+	v.por(Vector3i(1, 15, 7), Color("#1a1410"))
+	v.por(Vector3i(-2, 16, 5), pelo.darkened(0.2))  # orelhas
+	v.por(Vector3i(1, 16, 5), pelo.darkened(0.2))
+	for lado in [-1, 1]:
+		var x0: int = -1 if lado == -1 else 0
+		v.linha(Vector3i(x0, 16, 6), Vector3i(x0 + lado * 2, 19, 5), chifre)
+		v.linha(Vector3i(x0 + lado * 2, 19, 5), Vector3i(x0 + lado * 3, 21, 4), chifre)
+		v.por(Vector3i(x0 + lado * 3, 19, 7), chifre)
+		v.por(Vector3i(x0 + lado * 1, 20, 3), chifre)
+	_quatro_patas(v, 7, 1, [-4, 3], pelo.darkened(0.1), FOCINHO)
+	return v
+
+
+static func javali() -> VoxelBuilder:
+	var v := VoxelBuilder.new(S)
+	var pelo := Color("#4a3a30")
+	var escuro := Color("#2e2420")
+	var presa := Color("#f0e8d0")
+	v.parte("corpo", Vector3(0, 5, 0))
+	v.caixa(Vector3i(-3, 3, -5), Vector3i(2, 8, 4), pelo)
+	v.caixa(Vector3i(-1, 9, -4), Vector3i(0, 9, 3), escuro)  # crina eriçada
+	for z in [-3, -1, 1, 3]:
+		v.por(Vector3i(-1, 10, z), escuro)
+	v.caixa(Vector3i(-1, 6, -6), Vector3i(0, 6, -7), escuro)  # rabo
+	v.parte("cabeca_bicho", Vector3(0, 6, 5), "corpo")
+	v.caixa(Vector3i(-2, 3, 5), Vector3i(1, 7, 7), pelo)
+	v.caixa(Vector3i(-1, 3, 8), Vector3i(0, 5, 9), pelo.lightened(0.15))
+	v.caixa(Vector3i(-1, 3, 10), Vector3i(0, 4, 10), Color("#c89a8a"))  # focinho
+	v.linha(Vector3i(-2, 4, 9), Vector3i(-3, 6, 9), presa)
+	v.linha(Vector3i(1, 4, 9), Vector3i(2, 6, 9), presa)
+	v.por(Vector3i(-2, 6, 7), Color("#ff5a3a"), 0.8)
+	v.por(Vector3i(1, 6, 7), Color("#ff5a3a"), 0.8)
+	v.por(Vector3i(-2, 8, 6), escuro)
+	v.por(Vector3i(1, 8, 6), escuro)
+	_quatro_patas(v, 3, 1, [-4, 3], escuro, Color("#1a1410"), 2)
+	return v
+
+
+static func lobo_cinza() -> VoxelBuilder:
+	var v := VoxelBuilder.new(S)
+	_lobo_corpo(v, Color("#3a3a40"), Color("#7a7a82"), 1)
 	return v

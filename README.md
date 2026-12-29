@@ -67,6 +67,20 @@ poder global capaz de virar a luta.
 <td align="center"><sub>Evento aleatório: o mercador viajante</sub></td>
 <td align="center"><sub>Conquistas e recorde da Sobrevivência</sub></td>
 </tr>
+<tr>
+<td><img src="docs/screenshots/vulcao.jpg" alt="Caldeira de Brasa"></td>
+<td><img src="docs/screenshots/fauna.jpg" alt="Fauna selvagem"></td>
+</tr>
+<tr>
+<td align="center"><sub>Caldeira de Brasa: rios de lava fecham caminhos e deixam minas ricas</sub></td>
+<td align="center"><sub>Cervos, javali e lobos: caça que vira ouro</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/canos_montanha.jpg" alt="Cano subindo a montanha"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub>Canos fazem curva, sobem e passam por cima das montanhas</sub></td>
+</tr>
 </table>
 
 ## Facções
@@ -118,11 +132,12 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 - **Torre de Vigia**: barata, enxerga muito longe e revela armadilhas escondidas em volta.
 - **Estandarte de Guerra**: os soldados por perto causam 15% mais dano e atacam mais rápido.
 - Guarnição: arqueiros sobem em torres e muros e ganham alcance.
+- Só muros, portões e torres seguram as tropas. Casas, quartéis, a Fortaleza e os outros prédios comuns deixam passar, então ninguém fica preso dentro da própria base.
 
 **Economia**
 - Minas que se esgotam, com aviso quando estão acabando.
 - Casas de moradores que tomam café, leem, conversam, brincam, têm filhos e pagam imposto.
-- Extrator de ouro ligado ao depósito por **canos**. O inimigo pode cortar os canos.
+- Extrator de ouro ligado ao depósito por **canos**. Eles fazem curvas, sobem e descem morros e passam **por cima das montanhas**. Cano colado em cano avança em cadeia, sem limite de distância da base, até chegar na mina. O inimigo pode cortar os canos.
 - Caravanas que rendem mais quanto mais longe viajam e que podem ser saqueadas.
 - **Mercado**: rende ouro sozinho e faz as caravanas pagarem 25% a mais.
 - Ouro coletado, recompensas e subidas de nível aparecem flutuando sobre as unidades, e a câmera treme com explosões e prédios caindo.
@@ -137,7 +152,18 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 - **Barcos** (feitos na Doca, que fica na beira da água): levam até 8 tropas pelo rio. Clique com o botão direito no barco para embarcar e na margem para desembarcar. Se o barco afundar, quem está a bordo nada até a margem ferido.
 
 **Mundo**
-- Seis tipos de mapa (vale, rio das pontes, planaltos, passo nevado, cânion, arquipélago) em três tamanhos.
+- Sete tipos de mapa (vale, rio das pontes, planaltos, passo nevado, cânion, arquipélago e caldeira de brasa) em três tamanhos.
+- **Caldeira de Brasa**: um vulcão no meio do mapa. De tempos em tempos ele ronca (com aviso), explode, joga bombas de lava e solta rios de lava morro abaixo:
+  - a lava fecha caminhos, queima árvores e machuca quem estiver em cima;
+  - muros e prédios seguram a lava;
+  - os rios saem aos pares, espelhados, então os dois lados recebem o mesmo;
+  - quando esfria, a ponta do rio vira uma **mina rica** por 5 minutos.
+- **Árvores derrubáveis**: botão direito numa árvore com tropas selecionadas e elas cortam a árvore e as vizinhas, abrindo caminho na floresta.
+- **Fauna selvagem**:
+  - **cervos** pastam em bando e fogem;
+  - **javalis** revidam quando apanham;
+  - matilhas de **lobos** atacam coletores sozinhos, longe da escolta.
+  Caçar dá ouro (carne), e os bichos voltam a aparecer um tempo depois. A IA também caça.
 - Névoa de guerra: o inimigo só aparece quando entra no seu campo de visão.
 - Dia e noite (de noite a visão encolhe e as torres acendem tochas) e clima com efeito no jogo:
   - chuva tira força das flechas;
@@ -154,6 +180,11 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
   - um **meteoro** cai com aviso e deixa uma mina rica por 5 minutos;
   - uma **praga** enfraquece as casas (menos imposto, sem nascimentos), exceto as que estão perto de um santuário;
   - um **mercador viajante** aparece num ponto justo do mapa e vende mercenários, elixir e pergaminho de poder.
+- **Som original, todo sintetizado por código** (sem gravações), em [tools/gerar_sons.py](tools/gerar_sons.py):
+  - na base: machado na madeira, árvore tombando, marteladas na obra e sino de obra pronta;
+  - no exército: corneta de tropa pronta, trompa de guerra quando a base é atacada, choque de espadas e gritos de morte que mudam com a facção;
+  - no mundo: berro de cervo, ronco de javali, uivo de lobo, ronco e erupção do vulcão, lava borbulhando;
+  - no fim: fanfarra de vitória e lamento de derrota.
 
 **Progressão**
 - **Tela pós-partida** com placar, gráficos de exército e de ouro ao longo do tempo, a unidade mais letal de cada um e o herói da partida.
@@ -186,7 +217,7 @@ porta **7777 (UDP)** no roteador, ou os dois podem usar uma VPN de jogos (Radmin
 | `W` `A` `S` `D` / setas, botão do meio arrastando | Mover a câmera |
 | Roda do mouse · `Ctrl` + botão do meio | Zoom · girar a câmera |
 | Clique / arrastar | Selecionar (clique duplo seleciona todos do mesmo tipo na tela) |
-| Botão direito | Mover, atacar, coletar, entrar na torre, embarcar no barco, desembarcar na margem |
+| Botão direito | Mover, atacar, coletar, entrar na torre, embarcar no barco, desembarcar na margem, derrubar árvore |
 | `R` + clique | Atacar-mover (e atacar pontes) |
 | `F` · `G` · `Delete` | Parar · esvaziar guarnição ou desembarcar · demolir |
 | `Z` `X` `C` `V` `B` `N` `M` `,` `.` | Itens da aba atual (`Tab` / `F1`–`F4` trocam a aba) |
@@ -240,10 +271,10 @@ scripts/
   partida/       laço da partida em passo fixo, comandos, habilidades
   entidades/     unidade, estrutura, projétil, mina, civis, efeitos
   jogador/       jogador, interface (área de tela), IA
-  mundo/         mapa em voxel, navegação, névoa, ambiente (dia/noite/clima), relíquias, pontes
+  mundo/         mapa em voxel, navegação, névoa, ambiente (dia/noite/clima), relíquias, pontes, vulcão, fauna
   rede/          lobby e lockstep online
   voxel/         modelos em voxel, montados em código, e o esqueleto animado
-assets/          shaders (água, névoa, barra de vida), fontes e sons
+assets/          shaders (água, névoa, barra de vida), fontes e sons (todos sintetizados por tools/gerar_sons.py)
 docs/            pesquisa de referência e capturas de tela
 tools/           scripts de teste
 ```

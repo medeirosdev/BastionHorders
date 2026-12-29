@@ -105,7 +105,7 @@ func nome_estacao() -> String:
 
 
 func frio() -> bool:
-	return _bioma not in ["deserto", "tropical"]
+	return _bioma not in ["deserto", "tropical", "cinzas"]
 
 
 ## Outono: a colheita rende mais.
@@ -215,7 +215,7 @@ func _trocar_clima() -> void:
 		elif r < ch[0] + ch[1] + ch[2]:
 			novo = "tempestade"
 	# sem neve no deserto e nos trópicos: vira chuva
-	if novo == "neve" and _bioma in ["deserto", "tropical"]:
+	if novo == "neve" and _bioma in ["deserto", "tropical", "cinzas"]:
 		novo = "chuva"
 	if novo == clima:
 		return

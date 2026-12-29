@@ -22,6 +22,7 @@ var _armadilhas_feitas := false
 var _t_extrator := 240.0
 var _t_reliquia := 200.0
 var _t_acampamento := 0.0
+var _t_caca := 0.0
 ## Desembarque pelo rio: 0 preparando, 1 embarcando, 2 navegando.
 var _t_barco := 330.0
 var _estado_barco := 0
@@ -558,6 +559,26 @@ func _exercito() -> void:
 				if u.ordem == Unidade.Ordem.PARADO and n < 4:
 					partida.cmd(j, ["ir", [u.nid], alvo_r.global_position + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)), true])
 					n += 1
+	# caça: no começo, dois soldados parados vão atrás de um bicho manso perto
+	if partida.fauna and partida.tempo > 45.0 and partida.tempo < 600.0 and soldados.size() >= 3 \
+			and not _atacando and partida.tempo > _t_caca:
+		_t_caca = partida.tempo + 50.0
+		var f2 := j.fortaleza()
+		var presa: Unidade = null
+		for b: Dictionary in partida.fauna.bandos:
+			if b["tipo"] == "lobo_cinza" or not f2:
+				continue
+			for u: Unidade in b["membros"]:
+				if is_instance_valid(u) and u.vivo and u.global_position.distance_to(f2.global_position) < 34.0 \
+						and (presa == null or u.global_position.distance_to(f2.global_position) < presa.global_position.distance_to(f2.global_position)):
+					presa = u
+		if presa:
+			var cacadores: Array = []
+			for u: Unidade in soldados:
+				if u.ordem == Unidade.Ordem.PARADO and cacadores.size() < (3 if presa.tipo == "javali" else 2):
+					cacadores.append(u)
+			if not cacadores.is_empty():
+				partida.cmd(j, ["atacar", partida.nids(cacadores), presa.nid])
 	# acampamentos neutros: limpa um de vez em quando (ouro e mina livre)
 	if partida.tempo > 280.0 and soldados.size() >= 10 and not _atacando and partida.tempo > _t_acampamento:
 		_t_acampamento = partida.tempo + 70.0
@@ -618,6 +639,11 @@ func _ameaca() -> Entidade:
 			continue
 		for x: Entidade in partida.inimigos_em(e.global_position, 9.0, j.time):
 			if x is Unidade:
+				# bicho pastando não é ameaça; só se estiver atacando alguém nosso
+				if x.info.has("fauna"):
+					var a = (x as Unidade).alvo
+					if a == null or not is_instance_valid(a) or (a as Entidade).time != j.time:
+						continue
 				return x
 	return null
 

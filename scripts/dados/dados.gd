@@ -608,6 +608,25 @@ const UNIDADES := {
 		"custo": 0, "tempo": 0.0, "pop": 0, "hp": 120, "armadura": "leve", "vel": 4.2, "visao": 8.0,
 		"dano": 10, "tipo_dano": "corte", "recarga": 0.9, "alcance": 1.0, "raio": 0.4, "vida_util": 30.0,
 	},
+	# --- Fauna selvagem (neutra; a carne vira ouro para quem caça) ----------------
+	"cervo": {
+		"nome": "Cervo", "slot": "neutro", "modelo": "cervo", "escala": 0.8, "fauna": "presa",
+		"desc": "Pasta em bando e foge de quem chega batendo. Caçar dá ouro.",
+		"custo": 0, "tempo": 0.0, "pop": 0, "hp": 70, "armadura": "leve", "vel": 4.6, "visao": 7.0,
+		"dano": 0, "tipo_dano": "corte", "recarga": 1.0, "alcance": 0.0, "raio": 0.42, "recompensa": 30,
+	},
+	"javali": {
+		"nome": "Javali", "slot": "neutro", "modelo": "javali", "escala": 0.85, "fauna": "brava",
+		"desc": "Bicho bravo: se apanhar, avança em quem bateu. Muita carne.",
+		"custo": 0, "tempo": 0.0, "pop": 0, "hp": 230, "armadura": "media", "vel": 3.4, "visao": 6.0,
+		"dano": 13, "tipo_dano": "perfurante", "recarga": 1.2, "alcance": 1.0, "raio": 0.5, "recompensa": 55,
+	},
+	"lobo_cinza": {
+		"nome": "Lobo Cinzento", "slot": "neutro", "modelo": "lobo_cinza", "escala": 0.8, "fauna": "predador",
+		"desc": "Anda em matilha e ataca coletores sozinhos. Mande uma escolta.",
+		"custo": 0, "tempo": 0.0, "pop": 0, "hp": 140, "armadura": "leve", "vel": 4.4, "visao": 9.0,
+		"dano": 11, "tipo_dano": "corte", "recarga": 0.9, "alcance": 1.0, "raio": 0.42, "recompensa": 40,
+	},
 	# --- Neutros dos acampamentos (não treinam; dão ouro a quem mata) ---------------
 	"bandido": {
 		"nome": "Bandido", "slot": "neutro", "modelo": "explorador_caido", "escala": 0.7,

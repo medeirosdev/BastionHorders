@@ -6,7 +6,7 @@ extends Entidade
 ## dado), ATACAR_MOVER (anda e briga com o que achar), COLETAR (coletores),
 ## ENTRAR (subir numa torre/muralha com vaga de guarnição).
 
-enum Ordem { PARADO, MOVER, ATACAR, ATACAR_MOVER, COLETAR, ENTRAR, EMBARCAR }
+enum Ordem { PARADO, MOVER, ATACAR, ATACAR_MOVER, COLETAR, ENTRAR, EMBARCAR, DERRUBAR }
 
 const PENSAR := 0.25
 const ALCANCE_PARAR := 0.45
@@ -83,6 +83,9 @@ var carga := 0
 var mina: Mina = null
 var _estado_coleta := 0  # 0 indo à mina, 1 coletando, 2 levando
 var _t_coleta := 0.0
+var agressor: Entidade = null          # fauna: quem bateu por último
+var arvore_alvo := Vector2i(-1, -1)    # Ordem.DERRUBAR
+var _arvore_origem := Vector2i(-1, -1)
 var _deposito: Estrutura = null
 
 
@@ -198,6 +201,50 @@ func mandar_coletar(m: Mina) -> void:
 	mina = m
 	_estado_coleta = 2 if carga > 0 else 0
 	_caminhar(m.global_position)
+
+
+## Derrubar a árvore da célula `c` (e as vizinhas, uma depois da outra).
+func mandar_derrubar(c: Vector2i) -> void:
+	if voa or barco or info.get("caravana", false):
+		mandar_mover(Mapa.centro_celula(c))
+		return
+	ordem = Ordem.DERRUBAR
+	arvore_alvo = c
+	_arvore_origem = c
+	alvo = null
+	_caminhar(Mapa.centro_celula(c))
+
+
+func _perto_da_arvore() -> bool:
+	var ct := Mapa.centro_celula(arvore_alvo)
+	return Vector2(global_position.x - ct.x, global_position.z - ct.z).length() <= raio + 1.05
+
+
+## Próxima árvore perto de onde o jogador mandou derrubar (até 3 células).
+func _proxima_arvore() -> Vector2i:
+	var melhor := Vector2i(-1, -1)
+	var melhor_d := INF
+	for x in range(_arvore_origem.x - 3, _arvore_origem.x + 4):
+		for z in range(_arvore_origem.y - 3, _arvore_origem.y + 4):
+			var c := Vector2i(x, z)
+			if partida.mapa.tipo_terreno(c) != Mapa.Terreno.ARVORE or not partida.mapa.dentro(c):
+				continue
+			var d := Vector2(c.x + 0.5 - global_position.x, c.y + 0.5 - global_position.z).length()
+			if d < melhor_d:
+				melhor_d = d
+				melhor = c
+	return melhor
+
+
+func _derrubar() -> void:
+	if recarga > 0.0 or not _perto_da_arvore():
+		return
+	recarga = maxf(0.7, recarga_base) / (1.0 + pressa)
+	var ct := Mapa.centro_celula(arvore_alvo)
+	_girar_para(ct - global_position, 0.3)
+	rig.tocar(RigVoxel.Estado.ATACAR)
+	var golpe := maxf(8.0, dano * mult_dano()) * (2.0 if tipo_dano == "cerco" else 1.0)
+	partida.golpear_arvore(arvore_alvo, golpe)
 
 
 func mandar_entrar(e: Estrutura) -> void:
@@ -432,6 +479,8 @@ func _processo_u(delta: float) -> void:
 		_tentar_atacar()
 		return
 	_mover(delta)
+	if ordem == Ordem.DERRUBAR:
+		_derrubar()
 	_tentar_atacar()
 
 
@@ -456,6 +505,8 @@ func _pensar() -> void:
 		Ordem.PARADO:
 			if info.get("caravana", false):
 				_pensar_caravana()
+			elif info.has("fauna"):
+				pass  # quem manda nos bichos é a Fauna
 			elif pode_atacar():
 				if _alvo_valido(alvo) and global_position.distance_to(casa) > visao * 1.6:
 					alvo = null
@@ -482,6 +533,18 @@ func _pensar() -> void:
 						parar()
 		Ordem.COLETAR:
 			_pensar_coleta()
+		Ordem.DERRUBAR:
+			if partida.mapa.tipo_terreno(arvore_alvo) != Mapa.Terreno.ARVORE:
+				var prox := _proxima_arvore()
+				if prox.x < 0:
+					parar()
+				else:
+					arvore_alvo = prox
+					_caminhar(Mapa.centro_celula(prox))
+			elif _perto_da_arvore():
+				caminho = PackedVector3Array()
+			elif caminho.is_empty() or _t_repath <= 0.0:
+				_caminhar(Mapa.centro_celula(arvore_alvo))
 		Ordem.EMBARCAR:
 			var b: Unidade = alvo_ordem as Unidade if is_instance_valid(alvo_ordem) else null
 			if b == null or not b.vaga_barco():
@@ -547,6 +610,9 @@ func _procurar_inimigo(r: float) -> Entidade:
 	var melhor_nota := INF
 	for e: Entidade in partida.inimigos_em(global_position, r + 2.0, time):
 		if e is Unidade and ((e as Unidade).guarnicao != null or not alcanca(e as Unidade)):
+			continue
+		# bicho só vira alvo sozinho se estiver atacando (lobo/javali bravo)
+		if e.info.has("fauna") and not ((e as Unidade).alvo != null and is_instance_valid((e as Unidade).alvo)):
 			continue
 		var d := e.distancia_borda(global_position)
 		if d > r:
@@ -748,9 +814,26 @@ func _tentar_atacar() -> void:
 			rig.tocar(anim)
 		Projetil.disparar(partida, self, alvo, projetil, dano * mult_dano(), tipo_dano, area, info)
 	else:
-		rig.tocar(RigVoxel.Estado.ATACAR)
+		rig.tocar(_anim_golpe())
 		_golpe_t = 0.32 / maxf(0.3, rig.velocidade)
 		_golpe_alvo = alvo
+
+
+## Golpes variados (só visual): lanceiros estocam, os pesados descem com
+## força, os outros alternam talho e estocada.
+var _n_golpe := 0
+
+
+func _anim_golpe() -> RigVoxel.Estado:
+	if rig.locomocao != RigVoxel.Locomocao.BIPEDE:
+		return RigVoxel.Estado.ATACAR
+	_n_golpe += 1
+	var nome_t := tipo
+	if "lanc" in nome_t or "pique" in nome_t or "presa" in nome_t:
+		return RigVoxel.Estado.ESTOCADA if _n_golpe % 3 != 0 else RigVoxel.Estado.ATACAR
+	if dano >= 20 and _n_golpe % 2 == 0:
+		return RigVoxel.Estado.FORTE
+	return RigVoxel.Estado.ESTOCADA if _n_golpe % 3 == 2 else RigVoxel.Estado.ATACAR
 
 
 ## Sapador encostado num muro: cava por baixo; ao terminar, o trecho desaba.
@@ -790,7 +873,11 @@ func _resolver_golpe() -> void:
 	_corrida = 0.0
 	partida.causar_dano(self, _golpe_alvo, d, tipo_dano, area, _golpe_alvo.global_position, info)
 	var som := "golpe_pesado" if dano >= 20 else "golpe"
-	partida.tocar_som(som, global_position, -6.0)
+	if info.has("fauna") or (rig.locomocao == RigVoxel.Locomocao.QUADRUPEDE and tipo_dano != "cerco"):
+		som = "javali" if tipo == "javali" else "lobo_rosna"
+	elif tipo_dano == "corte" and not _golpe_alvo.eh_estrutura:
+		som = "espada"
+	partida.tocar_som(som, global_position, -7.0)
 
 
 ## Clérigo/Oráculo: cura até 3 aliados feridos por perto. true se curou.
@@ -1038,6 +1125,8 @@ func receber_dano(qtd: float, tipo_d: String, atacante: Entidade = null) -> floa
 	if guarnicao != null:
 		return 0.0
 	var d := super.receber_dano(qtd, tipo_d, atacante)
+	if d > 0.0 and atacante != null and info.has("fauna"):
+		agressor = atacante
 	if d > 0.0 and vivo:
 		if not rig.em_acao():
 			rig.tocar(RigVoxel.Estado.DANO)

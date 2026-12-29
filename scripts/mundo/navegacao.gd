@@ -70,8 +70,8 @@ func atualizar(c: Vector2i) -> void:
 			var passa := ent.passavel_para(t)
 			g.set_point_solid(c, not passa and (ent.time == t or t >= 2))
 			g.set_point_weight_scale(c, 1.0 if passa else PESO_BARREIRA)
-		elif ent.info.get("passavel_todos", false):
-			# canos: todo mundo anda por cima
+		elif ent.info.get("passavel_todos", false) or ent.info.get("categoria", "") == "base":
+			# canos e prédios comuns: todo mundo passa (só muros e torres seguram)
 			g.set_point_solid(c, false)
 			g.set_point_weight_scale(c, 1.0)
 		elif ent.time < 0:  # minas e neutros

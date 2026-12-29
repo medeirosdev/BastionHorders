@@ -78,7 +78,8 @@ func configurar(p: Partida, j: Jogador, t: String, c: Vector2i, ja_pronta := fal
 		hp_max *= 1.35
 	raio = maxf(tam.x, tam.y) * 0.5
 	tempo_construcao = info["tempo"] * j.fator_construcao()
-	position = Vector3(c.x + tam.x * 0.5, Mapa.altura_celula(c), c.y + tam.y * 0.5)
+	var y_chao := Mapa.topo_celula(c) if info.get("cano", false) else Mapa.altura_celula(c)
+	position = Vector3(c.x + tam.x * 0.5, y_chao, c.y + tam.y * 0.5)
 	_t_pensar = p.rng.randf() * 0.3
 
 	if info["categoria"] == "barreira":
@@ -202,6 +203,8 @@ func conectar_vizinhos() -> void:
 			liga = false
 		if _bracos.has(d):
 			_bracos[d].visible = liga and tipo != "estacas"
+			if liga and info.get("cano", false):
+				_inclinar_braco(_bracos[d], d, e as Node3D)
 	# o portão fica alinhado com os muros ao lado
 	if _folha != null and tipo == "portao":
 		var horiz := _tem_vizinho(Vector2i(1, 0)) or _tem_vizinho(Vector2i(-1, 0))
@@ -211,6 +214,15 @@ func conectar_vizinhos() -> void:
 		_folha.rotation.y = giro
 
 
+## Cano: o braço sobe ou desce até o meio do caminho para o vizinho (o vizinho
+## faz a outra metade), assim a linha acompanha morros e penhascos.
+func _inclinar_braco(b: MeshInstance3D, d: Vector2i, viz: Node3D) -> void:
+	var h_viz := Mapa.topo_celula(celula + d) if (viz as Entidade).info.get("cano", false) else viz.global_position.y
+	var meio := (h_viz - global_position.y) * 0.5
+	b.rotation = Vector3(0, -atan2(float(d.y), float(d.x)), atan2(meio, 0.5))
+	b.scale = Vector3(sqrt(0.25 + meio * meio) / 0.5, 1, 1)
+
+
 func _tem_vizinho(d: Vector2i) -> bool:
 	var e = partida.mapa.ocupante.get(celula + d)
 	return e != null and is_instance_valid(e) and (e as Entidade).jogador == jogador and (e as Entidade).info.get("categoria", "") == "barreira"
@@ -218,6 +230,10 @@ func _tem_vizinho(d: Vector2i) -> bool:
 
 func passavel_para(t: int) -> bool:
 	if info.get("armadilha", false) or info.get("passavel_todos", false):
+		return true
+	# prédios comuns (casas, quartéis, fortaleza…) não travam ninguém: só
+	# muros, portões e torres seguram as tropas
+	if info["categoria"] == "base":
 		return true
 	if info.get("sobre_agua", false):
 		return construida and abaixada
@@ -290,7 +306,22 @@ func _concluir(avisar := true) -> void:
 	if avisar and info["categoria"] != "barreira":
 		jogador.avisar("%s pronto(a)." % Dados.nome(tipo, jogador.faccao))
 		if jogador.humano:
-			partida.tocar_som("ui_ok", global_position, -8.0)
+			partida.tocar_som("obra_pronta", global_position, -8.0)
+		Efeitos.poeira(partida, global_position, maxf(tam.x, tam.y) * 0.5)
+		_pulo_pronto()
+
+
+## Animação: o prédio "assenta" quando a obra termina (só visual).
+func _pulo_pronto() -> void:
+	var raiz := malha.get_parent() as Node3D if malha else null
+	if raiz == null or raiz == self:
+		raiz = malha
+	if raiz == null:
+		return
+	var tw := raiz.create_tween()
+	tw.tween_property(raiz, "scale", Vector3(1.06, 0.9, 1.06), 0.09)
+	tw.tween_property(raiz, "scale", Vector3(0.97, 1.06, 0.97), 0.12)
+	tw.tween_property(raiz, "scale", Vector3.ONE, 0.16)
 
 
 func _atualizar_nav() -> void:
@@ -312,6 +343,9 @@ func passo(delta: float) -> void:
 		progresso = minf(1.0, progresso + delta / tempo_construcao)
 		hp = minf(hp_max, hp + hp_max * 0.9 * (progresso - antes))
 		_atualizar_obra()
+		# marteladas da obra (só som; prédios grandes, de vez em quando)
+		if info["categoria"] != "barreira" and floori(antes * tempo_construcao / 0.85) != floori(progresso * tempo_construcao / 0.85):
+			partida.tocar_som("martelo", global_position, -14.0)
 		if progresso >= 1.0:
 			_concluir()
 		return
@@ -394,6 +428,8 @@ func _processar_fila(delta: float) -> void:
 			if ca.x >= 0:
 				saida = Vector3(ca.x + 0.5, 0, ca.y + 0.5)
 		var u := partida.criar_unidade(t, jogador, saida)
+		if jogador.humano and not u.eh_coletor():
+			partida.tocar_som("tropa_pronta", saida, -12.0)
 		if u.eh_coletor():
 			var m := partida.mina_mais_proxima(saida, 20.0)
 			if m:
@@ -884,9 +920,21 @@ func _processar_gatilho(delta: float) -> void:
 
 # --- Vida e morte --------------------------------------------------------------------
 
-func _ao_levar_dano(_d: float, atacante: Entidade) -> void:
+var _t_balanco := -10.0
+
+
+func _ao_levar_dano(d: float, atacante: Entidade) -> void:
 	if atacante != null and info["categoria"] != "barreira":
 		jogador.avisar_ataque(partida.tempo, global_position)
+	# o prédio balança com o golpe (só visual; no máximo 3 vezes por segundo)
+	if d >= 6.0 and malha and partida.tempo - _t_balanco > 0.33 and visible:
+		_t_balanco = partida.tempo
+		var forca := clampf(d / hp_max * 6.0, 0.015, 0.06)
+		var lado := 1.0 if (nid + int(partida.tempo * 10.0)) % 2 == 0 else -1.0
+		var tw := malha.create_tween()
+		tw.tween_property(malha, "rotation:z", forca * lado, 0.05)
+		tw.tween_property(malha, "rotation:z", -forca * lado * 0.6, 0.08)
+		tw.tween_property(malha, "rotation:z", 0.0, 0.1)
 
 
 func morrer(atacante: Entidade = null) -> void:

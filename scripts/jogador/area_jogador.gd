@@ -815,6 +815,15 @@ func comando(p: Vector2, atacar_mover: bool) -> void:
 		partida.cmd(jogador, ["guarnecer", partida.nids(unidades), est.nid, g, atacar_mover])
 		Efeitos.marcador(partida, est.global_position, Color("#8fe3ff"), Partida.camada_privada(jogador.idx))
 		return
+	# botão direito numa árvore: derrubar (abre caminho na floresta)
+	var cel_g := Mapa.celula_de(g)
+	if alvo == null and not atacar_mover and partida.mapa.tipo_terreno(cel_g) == Mapa.Terreno.ARVORE:
+		var lenhadores := unidades.filter(func(u: Unidade) -> bool: return not u.voa and not u.barco)
+		if not lenhadores.is_empty():
+			partida.cmd(jogador, ["derrubar", partida.nids(lenhadores), cel_g])
+			Efeitos.marcador(partida, Mapa.centro_celula(cel_g), Color("#8adf6a"), Partida.camada_privada(jogador.idx))
+			Som.ui("ok")
+			return
 	_ordem_no_chao(g, atacar_mover)
 
 
@@ -1201,7 +1210,7 @@ func _atualizar_fantasma() -> void:
 		return
 	var c := _celula_construcao(chao(cursor))
 	var tam: Vector2i = Dados.ESTRUTURAS[tipo_construcao]["tam"]
-	_fantasma.global_position = Vector3(c.x + tam.x * 0.5, Mapa.altura_celula(c) + 0.02, c.y + tam.y * 0.5)
+	_fantasma.global_position = Vector3(c.x + tam.x * 0.5, (Mapa.topo_celula(c) if Dados.ESTRUTURAS.get(tipo_construcao, {}).get("cano", false) else Mapa.altura_celula(c)) + 0.02, c.y + tam.y * 0.5)
 	_fantasma.visible = _na_vista(cursor)
 	var ok := partida.motivo_nao_construir(jogador, tipo_construcao, c) == ""
 	for f in _fantasma.get_children():

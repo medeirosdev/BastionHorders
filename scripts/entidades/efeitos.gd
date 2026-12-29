@@ -221,3 +221,35 @@ static func texto(partida: Partida, pos: Vector3, txt: String, cor: Color, taman
 	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.6)
 	tw.tween_property(l, "outline_modulate:a", 0.0, 0.5).set_delay(0.6)
 	tw.chain().tween_callback(l.queue_free)
+
+
+## Árvore tombando (só visual): um tronco com copa gira até o chão e some.
+static func arvore_caindo(partida: Partida, pos: Vector3, bioma: Dictionary) -> void:
+	if not partida.visivel_para_humanos(pos):
+		return
+	var lista: Array = bioma.get("arvores", ["arvore_0"])
+	var mi := MeshInstance3D.new()
+	mi.mesh = ModelosRTS.malha(lista[randi() % lista.size()])
+	var pivo := Node3D.new()
+	partida.mundo.add_child(pivo)
+	pivo.global_position = pos
+	pivo.rotation.y = randf() * TAU
+	pivo.add_child(mi)
+	var tw := pivo.create_tween()
+	tw.tween_property(pivo, "rotation:x", PI * 0.5, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		poeira(partida, pos + pivo.basis.y * 1.2, 1.4)
+		partida.tremer(pos, 0.12))
+	tw.tween_property(pivo, "rotation:x", PI * 0.47, 0.12)
+	tw.tween_property(pivo, "rotation:x", PI * 0.5, 0.1)
+	tw.tween_interval(1.2)
+	tw.tween_property(pivo, "scale", Vector3(1, 0.01, 1), 0.5)
+	tw.tween_callback(pivo.queue_free)
+
+
+## Folhas e lascas voando (golpe numa árvore).
+static func folhas(partida: Partida, pos: Vector3, qtd := 10) -> void:
+	if not partida.visivel_para_humanos(pos):
+		return
+	_particulas(partida.mundo, pos, Color("#4a8a3a"), qtd, 2.2, 0.7, -5.0, 0.8)
+	_particulas(partida.mundo, pos - Vector3(0, 0.6, 0), Color("#8a6a42"), qtd / 2, 1.6, 0.5, -8.0, 0.6)

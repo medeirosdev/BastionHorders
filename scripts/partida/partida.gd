@@ -45,6 +45,8 @@ var pontes: Array = []          # Ponte (vãos destrutíveis)
 var _ponte_da_celula: Dictionary = {}
 var neutros: Jogador            # dono dos acampamentos (time 9, fora de `jogadores`)
 var acampamentos: Array = []    # [{"centro": Vector3, "unidades": Array, "limpo": bool}]
+var fauna: Fauna                # bichos selvagens (cervos, javalis, lobos)
+var vulcao: Vulcao              # só na Caldeira de Brasa
 var _t_reliquias := 0.0
 var estatisticas: Estatisticas
 var eventos: Eventos             # null com --sem_eventos
@@ -116,9 +118,13 @@ func _ready() -> void:
 		_base_inicial(j)
 	if not OS.get_cmdline_user_args().has("--sem_neutros") and sobrevivencia == null:
 		_criar_acampamentos()
+		if not OS.get_cmdline_user_args().has("--sem_fauna"):
+			fauna = Fauna.new(self)
 	estatisticas = Estatisticas.new(self)
 	if not OS.get_cmdline_user_args().has("--sem_eventos"):
 		eventos = Eventos.new(self)
+	if mapa.tipo == "vulcao":
+		vulcao = Vulcao.new(self)
 	for j in jogadores:
 		var com_ia := not j.humano
 		if rede:
@@ -182,6 +188,100 @@ func _cenario(a: AreaJogador, qual: String) -> void:
 		var c := Mapa.celula_de(f.global_position - d * 6.5 + lado * (float(i) - 2.0) * 3.4) - Vector2i.ONE
 		if motivo_nao_construir(j, predios[i], c) == "":
 			criar_estrutura(predios[i], j, c, true)
+	if qual == "bichos" and neutros:
+		var ponto := f.global_position + d * 6.0
+		var tipos_b := ["cervo", "cervo", "javali", "lobo_cinza", "lobo_cinza"]
+		for k in tipos_b.size():
+			var u := criar_unidade(tipos_b[k], neutros, ponto + lado * (k - 2) * 1.6)
+			u.rotation.y = PI * 0.25 * k
+		a.foco = ponto
+		a.zoom = 12.0
+		return
+	if qual == "fauna" and fauna:
+		# coletor sozinho perto de uma matilha e soldados caçando um cervo
+		var lobos: Dictionary = {}
+		var cervos: Dictionary = {}
+		for b: Dictionary in fauna.bandos:
+			var bp: Vector3 = b["casa"]
+			if b["tipo"] == "lobo_cinza" and (lobos.is_empty() or bp.distance_to(f.global_position) < (lobos["casa"] as Vector3).distance_to(f.global_position)):
+				lobos = b
+			if b["tipo"] == "cervo" and (cervos.is_empty() or bp.distance_to(f.global_position) < (cervos["casa"] as Vector3).distance_to(f.global_position)):
+				cervos = b
+		var lp: Vector3 = lobos["casa"]
+		var coletor := criar_unidade(Dados.FACCOES[j.faccao]["unidades"][0], j, lp + Vector3(5, 0, 0))
+		coletor.mandar_mover(lp + Vector3(7, 0, 2))
+		var cp: Vector3 = cervos["casa"]
+		var cacadores: Array = []
+		for k in 3:
+			cacadores.append(criar_unidade(Dados.FACCOES[j.faccao]["unidades"][2], j, cp + Vector3(-6, 0, k)))
+		var presa: Unidade = cervos["membros"][0]
+		cmd(j, ["atacar", nids(cacadores), presa.nid])
+		a.foco = lp
+		print("cenário fauna: coletor perto dos lobos em ", lp, ", caçadores no cervo em ", cp)
+		var ref_c: WeakRef = weakref(coletor)
+		var ref_p: WeakRef = weakref(presa)
+		get_tree().create_timer(14.0).timeout.connect(func() -> void:
+			var c1: Unidade = ref_c.get_ref()
+			var c2: Unidade = ref_p.get_ref()
+			print("cenário fauna: coletor %s; cervo %s; ouro %d" % ["vivo" if c1 != null and c1.vivo else "morto",
+				"vivo" if c2 != null and c2.vivo else "caçado", j.ouro]))
+		return
+	if qual == "ajustes":
+		# 1) cano subindo a montanha mais perto da fortaleza
+		var fc := f.celula + f.tam / 2
+		var rocha := Vector2i(-1, -1)
+		var melhor := INF
+		for x in range(fc.x - 26, fc.x + 27):
+			for z in range(fc.y - 26, fc.y + 27):
+				var cc := Vector2i(x, z)
+				if mapa.dentro(cc) and mapa.tipo_terreno(cc) == Mapa.Terreno.ROCHA and Mapa.topo_celula(cc) >= 3.0 and Vector2(cc - fc).length() < melhor:
+					melhor = Vector2(cc - fc).length()
+					rocha = cc
+		if rocha.x >= 0:
+			var dir := Vector2(rocha - fc).normalized()
+			var ini := fc + Vector2i((dir * 3.5).round())
+			var fim := rocha + Vector2i((dir * 3.0).round()) + Vector2i(0, 2)
+			var n := 0
+			for cc in linha_celulas(ini, fim):
+				var mot := motivo_nao_construir(j, "cano", cc)
+				if mot == "":
+					criar_estrutura("cano", j, cc, true)
+					n += 1
+				else:
+					print("  cano em ", cc, ": ", mot, " (", mapa.tipo_terreno(cc), ")")
+			print("cenário ajustes: %d canos de %s até %s (rocha em %s, altura %.1f)" % [n, str(ini), str(fim), str(rocha), Mapa.topo_celula(rocha)])
+			a.foco = Mapa.centro_celula(rocha)
+		# 2) lenhadores na árvore mais perto
+		var arv := Vector2i(-1, -1)
+		melhor = INF
+		for x in range(fc.x - 20, fc.x + 21):
+			for z in range(fc.y - 20, fc.y + 21):
+				var cc := Vector2i(x, z)
+				if mapa.tipo_terreno(cc) == Mapa.Terreno.ARVORE and Vector2(cc - fc).length() < melhor:
+					melhor = Vector2(cc - fc).length()
+					arv = cc
+		var lenhadores: Array = []
+		for k in 4:
+			lenhadores.append(criar_unidade(Dados.FACCOES[j.faccao]["unidades"][1], j, f.global_position + d * 3.0 + lado * k))
+		cmd(j, ["derrubar", nids(lenhadores), arv])
+		print("cenário ajustes: derrubando a árvore em ", arv)
+		if OS.get_cmdline_user_args().has("--foco_arvore"):
+			a.foco = Mapa.centro_celula(arv)
+			a.zoom = 13.0
+		get_tree().create_timer(18.0).timeout.connect(func() -> void:
+			var restam := 0
+			for x in range(arv.x - 3, arv.x + 4):
+				for z in range(arv.y - 3, arv.y + 4):
+					if mapa.tipo_terreno(Vector2i(x, z)) == Mapa.Terreno.ARVORE:
+						restam += 1
+			print("cenário ajustes: aos 18 s a árvore alvo é %s; restam %d árvores em volta" % [
+				"chão" if mapa.tipo_terreno(arv) != Mapa.Terreno.ARVORE else "árvore", restam]))
+		# 3) caminho atravessando a fortaleza
+		var de := f.global_position - lado * 3.0
+		var para := f.global_position + lado * 3.0
+		var cam := nav.caminho(j.time, de, para)
+		print("cenário ajustes: caminho através da fortaleza com %d pontos (reto seria ~6)" % cam.size())
+		return
 	if qual == "barcos":
 		# doca na margem mais perto, barco e uma tropa que embarca e desembarca do outro lado
 		var cm := mapa.margem_para_barco(Mapa.celula_de(f.global_position), 60)
@@ -634,6 +734,8 @@ func _criar_reliquias() -> void:
 		pontos = [meio + Vector2i(-k, 0), meio + Vector2i(k, 0), meio + Vector2i(0, 0)]
 	else:
 		pontos = [meio + Vector2i(-k, -k), meio + Vector2i(k, k), meio + Vector2i(0, 0)]
+	if mapa.tipo == "vulcao":
+		pontos = pontos.slice(0, 2)  # o meio é a cratera
 	var tipos := ["ouro", "velocidade", "visao"]
 	for i in pontos.size():
 		var c: Vector2i = pontos[i]
@@ -790,6 +892,13 @@ func criar_unidade(t: String, j: Jogador, pos: Vector3) -> Unidade:
 	u.configurar(self, j, t)
 	registrar(u)
 	u.casa = u.position
+	if tempo > 1.0 and u.rig:
+		# surge com um pulinho (só visual)
+		var s0 := u.rig.scale
+		u.rig.scale = s0 * 0.35
+		var tw := u.rig.create_tween()
+		tw.tween_property(u.rig, "scale", s0 * 1.12, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(u.rig, "scale", s0, 0.12)
 	unidades.append(u)
 	j.unidades.append(u)
 	if nevoa:
@@ -834,6 +943,11 @@ func motivo_nao_construir(j: Jogador, t: String, celula: Vector2i) -> String:
 	elif inf.get("fosso", false):
 		if mapa.ocupante.has(celula) or not mapa.construivel(celula):
 			return "Só dá para cavar em chão plano livre"
+	elif inf.get("cano", false):
+		# cano passa por qualquer chão andável e por cima das montanhas
+		if mapa.ocupante.has(celula) or not mapa.dentro(celula) \
+				or not (mapa.terreno_livre(celula) or mapa.tipo_terreno(celula) == Mapa.Terreno.ROCHA):
+			return "Lugar ocupado"
 	elif inf.get("doca", false):
 		if not _cabe_doca(celula, inf["tam"]):
 			return "Precisa de chão livre e sem degrau na margem"
@@ -846,7 +960,8 @@ func motivo_nao_construir(j: Jogador, t: String, celula: Vector2i) -> String:
 	var tam: Vector2i = inf["tam"]
 	var centro := Vector2(celula) + Vector2(tam) * 0.5
 	# a doca alcança o dobro: o rio raramente passa colado na base
-	if not em_alcance_construcao(j, celula, tam, Dados.RAIO_CONSTRUCAO if inf.get("doca", false) else 0.0):
+	if not em_alcance_construcao(j, celula, tam, Dados.RAIO_CONSTRUCAO if inf.get("doca", false) else 0.0) \
+			and not ((inf.get("cano", false) or inf.get("extrator", false)) and _cano_colado(j, celula, tam)):
 		return "Longe demais da sua base"
 	for u: Unidade in inimigos_em(Vector3(centro.x, 0, centro.y), maxf(tam.x, tam.y) + 1.0, j.time):
 		if not u.eh_estrutura:
@@ -868,6 +983,22 @@ func _cabe_doca(celula: Vector2i, tam: Vector2i) -> bool:
 			if absf(Mapa.altura_celula(c) - h0) > Mapa.DEGRAU_MAX:
 				return false
 	return true
+
+
+## Cano (ou extrator) colado num cano/extrator do jogador: a linha avança em
+## cadeia, sem limite de distância da base, para chegar nas minas.
+func _cano_colado(j: Jogador, celula: Vector2i, tam: Vector2i) -> bool:
+	for x in range(celula.x - 1, celula.x + tam.x + 1):
+		for z in range(celula.y - 1, celula.y + tam.y + 1):
+			var dentro_x := x >= celula.x and x < celula.x + tam.x
+			var dentro_z := z >= celula.y and z < celula.y + tam.y
+			if (dentro_x and dentro_z) or (not dentro_x and not dentro_z):
+				continue  # só os 4-vizinhos da borda
+			var e = mapa.ocupante.get(Vector2i(x, z))
+			if e is Estrutura and is_instance_valid(e) and e.jogador == j and e.vivo \
+					and (e.info.get("cano", false) or e.info.get("extrator", false)):
+				return true
+	return false
 
 
 func em_alcance_construcao(j: Jogador, celula: Vector2i, tam: Vector2i, extra := 0.0) -> bool:
@@ -944,6 +1075,31 @@ func encher_fosso(e: Estrutura) -> void:
 	var i := c.y * mapa.largura + c.x
 	mapa.alterar_terreno([[c, Mapa.Terreno.AGUA, mapa.nivel[i], false]])
 	Efeitos.poeira(self, Mapa.centro_celula(c), 1.0)
+
+
+## Golpe de machado (ou de garra) numa árvore; quando a vida acaba ela cai e
+## a célula vira chão andável.
+const VIDA_ARVORE := 70.0
+var _vida_arvores: Dictionary = {}  # Vector2i -> vida restante
+
+
+func golpear_arvore(c: Vector2i, dano: float) -> void:
+	if mapa.tipo_terreno(c) != Mapa.Terreno.ARVORE:
+		return
+	var vida: float = _vida_arvores.get(c, VIDA_ARVORE) - dano
+	var pos := Mapa.centro_celula(c)
+	Efeitos.folhas(self, pos + Vector3(0, 1.2, 0))
+	tocar_som("machado", pos, -10.0)
+	if vida > 0.0:
+		_vida_arvores[c] = vida
+		return
+	_vida_arvores.erase(c)
+	var i := c.y * mapa.largura + c.x
+	mapa.alterar_terreno([[c, Mapa.Terreno.GRAMA, mapa.nivel[i], true]])
+	Efeitos.poeira(self, pos, 1.2)
+	Efeitos.folhas(self, pos + Vector3(0, 0.8, 0), 30)
+	tocar_som("arvore_cai", pos, -4.0)
+	Efeitos.arvore_caindo(self, pos, mapa.bioma)
 
 
 ## Tira a estrutura do jogo sem destroços nem crédito de abate.
@@ -1133,6 +1289,12 @@ func executar_comando(j: Jogador, c: Array) -> String:
 					u.mandar_mover(u.guarnicao.global_position + Vector3(0, 0, u.guarnicao.tam.y * 0.5 + 1.0))
 		"construir":
 			return construir(j, c[1], c[2])
+		"derrubar":  # [nids, célula da árvore]
+			var ca: Vector2i = c[2]
+			if mapa.tipo_terreno(ca) != Mapa.Terreno.ARVORE:
+				return "Não há árvore aí"
+			for u: Unidade in _minhas(j, c[1], "u"):
+				u.mandar_derrubar(ca)
 		"linha":
 			if construir_linha(j, c[1], c[2], c[3]) == 0:
 				var motivo := motivo_nao_construir(j, c[1], c[2])
@@ -1397,6 +1559,10 @@ func _processo(delta: float) -> void:
 		estatisticas.processar(delta)
 	if eventos:
 		eventos.processar(delta)
+	if fauna:
+		fauna.processar(delta)
+	if vulcao:
+		vulcao.processar(delta)
 	if sobrevivencia:
 		sobrevivencia.processar(delta)
 	if ambiente:
@@ -1584,7 +1750,7 @@ func ao_morrer(e: Entidade, atacante: Entidade) -> void:
 			if atacante.jogador.humano:
 				Efeitos.texto(self, e.global_position, "+%d" % premio, Color("#ffd870"), 52)
 			_checar_acampamentos(atacante.jogador)
-		tocar_som("morte_desmontar", e.global_position, -8.0)
+		tocar_som(_som_morte(e as Unidade), e.global_position, -8.0)
 		var u := e as Unidade
 		if u.info.get("caravana", false) and u.carga > 0 and atacante != null and is_instance_valid(atacante) and atacante.jogador != null:
 			atacante.jogador.receber_ouro(u.carga)
@@ -1684,6 +1850,19 @@ func hash_estado() -> int:
 	return h
 
 
+## Som de morte conforme quem caiu: bicho, máquina/ferro, goblin ou gente.
+func _som_morte(u: Unidade) -> String:
+	if u.info.has("fauna") or u.rig.locomocao == RigVoxel.Locomocao.QUADRUPEDE and u.jogador and u.jogador.faccao == "feras":
+		return "morte_bicho"
+	if u.rig.estilo_morte == RigVoxel.Morte.EXPLODIR or u.info.get("slot", "") == "cerco" or (u.jogador and u.jogador.faccao == "forjados" and u.tipo_dano == "cerco"):
+		return "morte_metal"
+	if u.jogador and u.jogador.faccao == "goblins":
+		return "morte_goblin"
+	if u.jogador and u.jogador.faccao in ["magicos", "corrompidos", "afogados"]:
+		return "morte_desmontar"
+	return "morte_grito"
+
+
 func _fim_de_jogo(time_vencedor: int) -> void:
 	terminou = true
 	if estatisticas:
@@ -1693,6 +1872,16 @@ func _fim_de_jogo(time_vencedor: int) -> void:
 		print("SOBREVIVÊNCIA: %d ondas vencidas (onda %d)" % [sobrevivencia.vencidas, sobrevivencia.onda])
 	_fim = TelaFim.criar(self, time_vencedor)
 	add_child(_fim)
+	var humano_venceu := false
+	for j in jogadores:
+		if j.humano and j.time == time_vencedor:
+			humano_venceu = true
+	Som.tocar("vitoria" if humano_venceu else "derrota", null, -2.0, 1.0, 0.0)
+	# quem venceu comemora (só visual)
+	for u: Unidade in unidades:
+		if is_instance_valid(u) and u.vivo and u.time == time_vencedor and u.rig and u.rig.locomocao == RigVoxel.Locomocao.BIPEDE:
+			var k := u.nid % 3
+			u.rig.tocar(RigVoxel.Estado.MAGIA if k == 0 else (RigVoxel.Estado.GIRO if k == 1 else RigVoxel.Estado.FORTE))
 	print("FIM: time %d venceu em %.0f s" % [time_vencedor, tempo])
 	for j in jogadores:
 		print("  %s (%s): coletou %d, abates %d, perdas %d" % [j.nome, j.faccao, j.ouro_coletado, j.abates, j.mortes])

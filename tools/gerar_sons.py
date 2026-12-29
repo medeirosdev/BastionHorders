@@ -615,11 +615,154 @@ def gerar_arco():
     salvar("sem_folego", ar, 0.45)
 
 
+# --- RTS: obras, lenha, tropas, fauna, vulcão ----------------------------------------
+
+AR_LIVRE = dict(tempo=0.7, umido=0.14, brilho=3500)
+
+
+def _formante(x, centros, q=6.0):
+    """Filtra a fonte em bandas de vogal (voz e bicho sem gravação nenhuma)."""
+    saida = np.zeros(len(x))
+    for f, a in centros:
+        larg = f / q
+        saida += passa(x, "bandpass", [f - larg, f + larg]) * a
+    return saida
+
+
+def _voz(dur, f0, f1, vogal, aspero=0.0, vibrato=0.0):
+    t = t_(dur)
+    f = f0 * (f1 / f0) ** (t / dur) * (1 + vibrato * np.sin(2 * np.pi * 6.0 * t))
+    fase = 2 * np.pi * np.cumsum(f) / SR
+    fonte = 2 * ((fase / (2 * np.pi)) % 1.0) - 1
+    fonte = fonte + passa(ruido(dur), "bandpass", [300, 4000]) * aspero
+    return _formante(fonte, vogal)
+
+
+VOGAL_A = [(750, 1.0), (1200, 0.6), (2500, 0.25)]
+VOGAL_O = [(500, 1.0), (850, 0.5), (2400, 0.15)]
+VOGAL_E = [(450, 1.0), (1900, 0.5), (2600, 0.25)]
+VOGAL_U = [(320, 1.0), (750, 0.35), (2300, 0.1)]
+
+
+def gerar_rts():
+    # machado na madeira: estalo seco + corpo oco + lascas
+    for i in range(3):
+        dur = 0.45
+        t = t_(dur)
+        oco = tom(180 + 25 * i, dur, "sin", 120) * np.exp(-22 * t) * 0.9
+        estalo = passa(ruido(dur), "bandpass", [900 + 200 * i, 4200]) * np.exp(-70 * t) * 1.2
+        lascas = _graos(dur, 90, [2500, 7000], 9.0) * 0.35
+        salvar(f"machado_{i+1}", reverb(saturar(mix(oco, estalo, lascas), 2.0), **AR_LIVRE), 0.7)
+    # árvore caindo: rangido que acelera, galhos e o baque no chão
+    ranger = rangido(1.3, 6, 40, 420, 1.2) * np.linspace(0.4, 1.0, int(1.3 * SR))
+    galhos = atraso(_graos(0.9, 160, [1500, 6000], 3.0) * 0.6, 1.1)
+    folhas = atraso(passa(ruido(1.0), "bandpass", [1800, 7000]) * env(1.0, 0.25, 0.75, 3) * 0.35, 1.0)
+    baque = atraso(mix(passa(marrom(0.9), "lowpass", 140) * env(0.9, 0.004, 0.9, 5) * 1.6, impacto(1.6) * 0.7), 1.55)
+    salvar("arvore_cai", reverb(mix(ranger * 0.7, galhos, folhas, baque), 1.2, 0.2, 3000), 0.85)
+    # martelo na obra (madeira e prego)
+    for i in range(3):
+        dur = 0.3
+        t = t_(dur)
+        tabua = tom(240 + 40 * i, dur, "tri", 200) * np.exp(-30 * t) * 0.8
+        prego = sino([2900 + 300 * i, 4100 + 200 * i], dur, [30, 38]) * 0.35
+        toque = passa(ruido(dur), "bandpass", [600, 3000]) * np.exp(-90 * t)
+        salvar(f"martelo_{i+1}", reverb(mix(tabua, prego, toque), **AR_LIVRE), 0.5)
+    # obra pronta: três marteladas e um acorde de sino
+    pronto = mix(*[atraso(passa(ruido(0.1), "bandpass", [500, 2500]) * np.exp(-60 * t_(0.1)) * 0.6, 0.09 * k) for k in range(3)],
+                 atraso(sino([523.25, 659.25, 783.99, 1046.5], 1.4, [2.5, 3, 3.5, 4.5], [1, 0.8, 0.7, 0.4]) * 0.6, 0.3))
+    salvar("obra_pronta", reverb(pronto, 1.4, 0.3), 0.6)
+    # tropa pronta: corneta curta (dente de serra filtrado, duas notas)
+    def corneta(notas, dur_nota, brilho=1800):
+        partes = []
+        for k, (f, d) in enumerate(notas):
+            dd = dur_nota * d
+            x = tom(f, dd, "saw") * env(dd, 0.03, dd * 0.8, 2.5)
+            x += tom(f * 1.005, dd, "saw") * env(dd, 0.03, dd * 0.8, 2.5) * 0.6
+            partes.append(atraso(passa(x, "lowpass", brilho), sum(dur_nota * n[1] for n in notas[:k]) * 0.92))
+        return mix(*partes)
+    salvar("tropa_pronta", reverb(corneta([(392.0, 0.6), (523.25, 1.2)], 0.22), 1.2, 0.25), 0.5)
+    # trompa de guerra (base atacada): grave, longa, com vibrato
+    t = t_(2.0)
+    f = 146.8 * (1 + 0.012 * np.sin(2 * np.pi * 5 * t)) * np.where(t < 0.25, 0.94 + 0.06 * t / 0.25, 1.0)
+    fase = 2 * np.pi * np.cumsum(f) / SR
+    trompa = (2 * ((fase / (2 * np.pi)) % 1.0) - 1) * env(2.0, 0.18, 1.8, 2.0)
+    trompa = _formante(trompa, [(300, 1.0), (700, 0.6), (1400, 0.25)], 3.0)
+    salvar("trompa", reverb(saturar(trompa, 1.5), 2.2, 0.4, 2500), 0.7)
+    # choque de espadas (corpo a corpo)
+    for i in range(3):
+        salvar(f"espada_{i+1}", mix(clang(2200 + 260 * i, 1.2, 0.6) * 0.7, impacto(0.5, i) * 0.4,
+                                     whoosh(0.18, 900, 3800) * 0.3), 0.75)
+    # gritos de morte (vozes sintéticas, curtas)
+    for i, (f0, f1, vog) in enumerate([(190, 110, VOGAL_A), (230, 120, VOGAL_O), (160, 90, VOGAL_E)]):
+        g = _voz(0.5, f0, f1, vog, 0.3, 0.02) * env(0.5, 0.02, 0.45, 3)
+        salvar(f"morte_grito_{i+1}", reverb(mix(g, atraso(impacto(0.8, i) * 0.4, 0.3)), **AR_LIVRE), 0.55)
+    # goblin morrendo (agudo, esganiçado)
+    for i in range(2):
+        g = _voz(0.35, 520 + 60 * i, 300, VOGAL_E, 0.5, 0.05) * env(0.35, 0.01, 0.3, 3)
+        salvar(f"morte_goblin_{i+1}", reverb(g, **AR_LIVRE), 0.5)
+    # máquina/anão de ferro: placas caindo
+    for i in range(2):
+        placas = mix(*[atraso(clang(700 + 210 * k + 90 * i, 0.6, 0.5) * (0.6 - 0.12 * k), 0.07 * k) for k in range(4)])
+        salvar(f"morte_metal_{i+1}", mix(placas, impacto(1.2, i) * 0.6), 0.75)
+    # bichos
+    for i in range(2):
+        bal = _voz(0.55, 620 + 50 * i, 480, VOGAL_E, 0.15, 0.09) * env(0.55, 0.03, 0.5, 2.5)
+        salvar(f"cervo_{i+1}", reverb(bal, 1.0, 0.2), 0.5)
+    for i in range(2):
+        ronc = _voz(0.45, 95 + 12 * i, 80, VOGAL_O, 0.9) * env(0.45, 0.02, 0.4, 2.5)
+        ronc *= 0.6 + 0.4 * np.abs(np.sin(2 * np.pi * 14 * t_(0.45)))
+        salvar(f"javali_{i+1}", reverb(saturar(ronc, 2.0), **AR_LIVRE), 0.6)
+    t = t_(2.4)
+    f = 380 + 240 * np.sin(np.pi * np.clip(t / 2.2, 0, 1)) ** 0.7 + 8 * np.sin(2 * np.pi * 5 * t)
+    fase = 2 * np.pi * np.cumsum(f) / SR
+    uivo = (np.sin(fase) + 0.3 * np.sin(2 * fase) + 0.1 * passa(ruido(2.4), "bandpass", [500, 2000])) * env(2.4, 0.35, 2.0, 2.2)
+    salvar("lobo_uivo", reverb(_formante(uivo, VOGAL_U, 2.5) + uivo * 0.2, 2.8, 0.45, 3000), 0.6)
+    for i in range(2):
+        ros = _voz(0.6, 110 + 15 * i, 95, VOGAL_A, 1.2) * env(0.6, 0.05, 0.5, 2.0)
+        ros *= 0.5 + 0.5 * np.abs(np.sin(2 * np.pi * 22 * t_(0.6)))
+        salvar(f"lobo_rosna_{i+1}", saturar(ros, 2.5), 0.55)
+    for i in range(2):
+        gu = _voz(0.4, 700 + 90 * i, 420, VOGAL_E, 0.4) * env(0.4, 0.01, 0.35, 3)
+        salvar(f"morte_bicho_{i+1}", reverb(mix(gu, atraso(impacto(0.9, i) * 0.5, 0.2)), **AR_LIVRE), 0.55)
+    # vulcão
+    t = t_(4.0)
+    ronco = passa(marrom(4.0), "lowpass", 90) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.9 * t) ** 2) * env(4.0, 1.2, 2.8, 1.5)
+    ronco += passa(rosa(4.0), "lowpass", 260) * 0.25 * env(4.0, 1.5, 2.5, 2)
+    salvar("vulcao_ronco", reverb(saturar(ronco * 1.8, 1.6), 2.5, 0.35, 1500), 0.85)
+    boom = mix(passa(marrom(3.0), "lowpass", 120) * env(3.0, 0.005, 3.0, 3.5) * 2.0,
+               passa(ruido(2.5), "lowpass", 1400) * env(2.5, 0.01, 2.5, 4) * 0.9,
+               atraso(_graos(2.0, 70, [300, 2500], 1.5) * 0.7, 0.4))
+    salvar("vulcao_erupcao", reverb(saturar(boom, 2.2), 3.0, 0.4, 2000), 0.95)
+    for i in range(2):
+        bomba = mix(whoosh(0.5, 300, 1500, 1.4) * 0.5, atraso(mix(impacto(1.5, i), passa(ruido(0.6), "lowpass", 2500) * env(0.6, 0.002, 0.6, 5) * 0.8), 0.4))
+        salvar(f"lava_bomba_{i+1}", reverb(saturar(bomba, 1.8), 1.2, 0.25), 0.85)
+    bolhas = np.zeros(int(1.6 * SR))
+    for k in range(18):
+        ini = int(rng.uniform(0, 1.4) * SR)
+        d = rng.uniform(0.04, 0.12)
+        b = tom(rng.uniform(90, 220), d, "sin", rng.uniform(260, 420)) * env(d, 0.004, d, 5)
+        bolhas[ini:ini + len(b)] += b[: len(bolhas) - ini]
+    corre = mix(bolhas * 0.7, passa(marrom(1.6), "lowpass", 180) * env(1.6, 0.2, 1.4, 2) * 0.8)
+    salvar("lava_corre", reverb(corre, 1.0, 0.25, 2000), 0.6)
+    vapor = passa(ruido(1.6), "highpass", 2500) * env(1.6, 0.03, 1.5, 3) + passa(ruido(1.6), "bandpass", [600, 2000]) * env(1.6, 0.01, 1.2, 5) * 0.5
+    salvar("lava_vapor", reverb(vapor, 1.0, 0.2), 0.5)
+    # fim de partida: vitória (maior, ascendente) e derrota (menor, descendo)
+    def acorde(notas, dur, ini):
+        return atraso(mix(*[tom(n, dur, "tri") * env(dur, 0.02, dur, 2.5) * (1 / (1 + 0.3 * k)) for k, n in enumerate(notas)]), ini)
+    vit = mix(corneta([(392.0, 0.5), (392.0, 0.5), (523.25, 0.5), (659.25, 1.6)], 0.24, 2400) * 0.8,
+              acorde([261.6, 329.6, 392.0, 523.25], 2.4, 0.6) * 0.5,
+              atraso(sino([1046.5, 1318.5, 1568], 2.0, [1.5, 2, 2.5]) * 0.3, 0.6))
+    salvar("vitoria", reverb(vit, 2.4, 0.35), 0.75)
+    der = mix(acorde([220.0, 261.6, 329.6], 1.0, 0.0) * 0.6, acorde([196.0, 233.1, 293.7], 1.0, 0.8) * 0.6,
+              acorde([174.6, 207.7, 261.6], 2.6, 1.6) * 0.7, atraso(passa(marrom(2.5), "lowpass", 100) * env(2.5, 0.3, 2.2, 2) * 0.6, 1.6))
+    salvar("derrota", reverb(der, 2.8, 0.4, 2500), 0.7)
+
+
 def main():
     os.makedirs(RAIZ, exist_ok=True)
     so = set(sys.argv[1:])
     etapas = [("combate", gerar_combate), ("inimigos", gerar_inimigos), ("elementos", gerar_elementos),
-              ("mundo", gerar_mundo), ("passos", gerar_passos), ("ambiente", gerar_ambiente), ("arco", gerar_arco)]
+              ("mundo", gerar_mundo), ("passos", gerar_passos), ("ambiente", gerar_ambiente), ("arco", gerar_arco), ("rts", gerar_rts)]
     for nome, f in etapas:
         if so and nome not in so:
             continue

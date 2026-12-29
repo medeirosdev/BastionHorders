@@ -5,7 +5,7 @@ extends RefCounted
 
 const CONTROLES_TECLADO := [
 	["Clique esquerdo", "selecionar · caixa · construir (vários seguidos; arraste muralhas)"],
-	["Clique direito · Esc", "mover · atacar · coletar · guarnecer · embarcar · sair do modo construir"],
+	["Clique direito · Esc", "mover · atacar · coletar · guarnecer · embarcar · derrubar árvore · sair do modo construir"],
 	["WASD / setas / bordas · botão do meio", "mover a câmera"],
 	["Ctrl/Alt + botão do meio · Ctrl + WASD", "girar e inclinar a câmera"],
 	["Roda · Home", "zoom · câmera padrão"],
