@@ -508,6 +508,13 @@ func _bipede() -> void:
 	if cr > 0.0:
 		_rot("tronco", Vector3.RIGHT, 0.2 * cr)
 	_rot("tronco", Vector3.UP, sin(c) * 0.08 * a)
+	# andando: inclina para a frente e o quadril balança; a cabeça compensa
+	_rot("tronco", Vector3.RIGHT, 0.07 * a)
+	_rot("tronco", Vector3.BACK, sin(c) * 0.045 * a)
+	_rot("cabeca", Vector3.BACK, -sin(c) * 0.035 * a)
+	# parado: troca o peso de uma perna para a outra, devagar
+	_raiz.position.x += sin(_t * 0.7) * 0.012 * (1.0 - a)
+	_rot("tronco", Vector3.BACK, sin(_t * 0.7) * 0.025 * (1.0 - a))
 	_rot("cabeca", Vector3.RIGHT, sin(_t * 1.7) * 0.04)
 	_rot("cabeca", Vector3.UP, sin(_t * 0.6) * 0.15 * (1.0 - a))
 	_rot("bolsa", Vector3.RIGHT, absf(sin(c)) * 0.12 * a + respira * 0.03)
@@ -551,6 +558,13 @@ func _quadrupede() -> void:
 	_rot("cabeca_cavalo", Vector3.RIGHT, sin(c) * 0.08 * _passo + sin(_t * 1.5) * 0.03)
 	_rot("cabeca_javali", Vector3.RIGHT, sin(c) * 0.1 * _passo)
 	_rot("tronco", Vector3.RIGHT, absf(sin(c)) * 0.06 * _passo)
+	# o corpo balança para a frente e para trás no galope
+	_rot("corpo", Vector3.RIGHT, sin(c * 2.0) * 0.035 * _passo)
+	# bichos: a cabeça acompanha o passo; parados, baixam para pastar e olham em volta
+	if _partes.has("cabeca_bicho"):
+		var pasta := smoothstep(0.2, 0.7, sin(_t * 0.33)) * (1.0 - _passo)
+		_rot("cabeca_bicho", Vector3.RIGHT, sin(c) * 0.1 * _passo + pasta * 0.75 + sin(_t * 1.3) * 0.03)
+		_rot("cabeca_bicho", Vector3.UP, sin(_t * 0.5) * 0.35 * (1.0 - _passo) * (1.0 - pasta))
 
 
 func _flutuante() -> void:

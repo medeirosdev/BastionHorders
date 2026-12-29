@@ -42,11 +42,38 @@ float poca_ruido(vec2 p) {
 	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 
+// Detalhe "pintado à mão" de cada voxel: chanfro claro nas quinas vivas
+// (COLOR.a guarda quais lados da face são quina, UV2 = posição na face) e uma
+// textura miúda 4x4 dentro da face. Os dois somem quando o voxel fica menor
+// que poucos pixels na tela (sem cintilar de longe).
+float hash_voxel(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+vec3 detalhe_voxel(vec3 base, vec2 uv, float alfa, float topo) {
+	int m = int(round(alfa * 15.0));
+	float d = 1.0;
+	if ((m & 1) != 0) { d = min(d, uv.x); }
+	if ((m & 2) != 0) { d = min(d, 1.0 - uv.x); }
+	if ((m & 4) != 0) { d = min(d, uv.y); }
+	if ((m & 8) != 0) { d = min(d, 1.0 - uv.y); }
+	float px = fwidth(uv.x) + fwidth(uv.y);
+	float largura = max(0.08, px * 0.9);
+	float chanfro = 1.0 - smoothstep(0.0, largura, d);
+	float perto = clamp(1.0 - px * 2.2, 0.0, 1.0);
+	base *= 1.0 + chanfro * (0.07 + 0.13 * topo) * (0.4 + 0.6 * perto);
+	vec2 cel = floor(uv * 4.0);
+	float h = hash_voxel(cel + base.rg * 97.3 + base.b * 31.7);
+	base *= 1.0 + (h - 0.5) * 0.13 * perto;
+	return base;
+}
+
 void fragment() {
 	if (pos_mundo.y > corte_y) {
 		discard;
 	}
 	vec3 base = mix(COLOR.rgb, tinta.rgb * (0.4 + 1.6 * dot(COLOR.rgb, vec3(0.3, 0.59, 0.11))), tinta.a);
+	base = detalhe_voxel(base, UV2, COLOR.a, max(normal_mundo.y, 0.0));
 	float rug = UV.y;
 	// chuva: poças escuras e lisas no chão (só calcula quando está molhado)
 	if (molhado > 0.0) {

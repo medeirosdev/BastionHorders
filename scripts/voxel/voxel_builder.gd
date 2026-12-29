@@ -255,6 +255,7 @@ func _malha(filtro: String, desloc: Vector3, origem: Vector3) -> ArrayMesh:
 	var normais := PackedVector3Array()
 	var cores := PackedColorArray()
 	var uvs := PackedVector2Array()
+	var uvs2 := PackedVector2Array()
 	var indices := PackedInt32Array()
 
 	for p: Vector3i in voxels:
@@ -281,6 +282,18 @@ func _malha(filtro: String, desloc: Vector3, origem: Vector3) -> ArrayMesh:
 
 			var centro := Vector3(p) + Vector3(0.5, 0.5, 0.5) + Vector3(n) * 0.5
 			var i0 := verts.size()
+			# quinas vivas da face (sem vizinho daquele lado): o shader faz o
+			# chanfro claro nelas. 4 bits no alfa da cor: -u, +u, -v, +v.
+			var mascara := 0
+			if not voxels.has(p - u):
+				mascara |= 1
+			if not voxels.has(p + u):
+				mascara |= 2
+			if not voxels.has(p - v):
+				mascara |= 4
+			if not voxels.has(p + v):
+				mascara |= 8
+			var alfa := mascara / 15.0
 			var aos: Array[int] = []
 			for c in CANTOS:
 				var s1 := voxels.has(p + n + u * c.x)
@@ -292,8 +305,9 @@ func _malha(filtro: String, desloc: Vector3, origem: Vector3) -> ArrayMesh:
 				verts.append((pos + desloc) * tamanho - origem)
 				normais.append(Vector3(n))
 				var luz := 1.0 if brilho > 0.0 else AO_CURVA[ao]
-				cores.append(Color(base.r * luz, base.g * luz, base.b * luz))
+				cores.append(Color(base.r * luz, base.g * luz, base.b * luz, alfa))
 				uvs.append(Vector2(brilho, dados[2]))
+				uvs2.append(Vector2((c.x + 1) * 0.5, (c.y + 1) * 0.5))
 
 			# Diagonal escolhida pela AO para evitar faixas estranhas.
 			var quad: Array = [0, 1, 2, 0, 2, 3] if aos[0] + aos[2] >= aos[1] + aos[3] else [1, 2, 3, 1, 3, 0]
@@ -316,6 +330,7 @@ func _malha(filtro: String, desloc: Vector3, origem: Vector3) -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = normais
 	arrays[Mesh.ARRAY_COLOR] = cores
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uvs2
 	arrays[Mesh.ARRAY_INDEX] = indices
 	malha.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	malha.surface_set_material(0, material())
