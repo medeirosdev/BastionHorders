@@ -17,7 +17,10 @@ static func rig_unidade(modelo: String, cor: Color) -> RigVoxel:
 	var cena: PackedScene = _rigs.get(chave)
 	if cena == null:
 		var rig: RigVoxel
-		if UnidadesVoxel.existe(modelo):
+		if FaccoesVoxel.existe(modelo):
+			rig = FaccoesVoxel.builder(modelo, cor).construir_rig()
+			FaccoesVoxel.configurar(rig, modelo)
+		elif UnidadesVoxel.existe(modelo):
 			rig = UnidadesVoxel.builder(modelo, cor).construir_rig()
 			UnidadesVoxel.configurar(rig, modelo)
 		else:

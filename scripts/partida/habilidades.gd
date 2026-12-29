@@ -70,6 +70,8 @@ static func aplicar(p: Partida, j: Jogador, u: Unidade, ef: Dictionary, ponto: V
 		"buff":
 			for a: Unidade in p.aliados_em(ponto, float(ef["raio"]), t):
 				a.aplicar_bonus(ef["buff"], float(ef["valor"]) * mult, float(ef["duracao"]))
+				if ef.has("furia"):
+					a.aplicar_bonus("furia", float(ef["furia"]) * mult, float(ef["duracao"]))
 				Efeitos.brilho_cura(p, a.global_position, cor)
 			p.tocar_som("magia", ponto, -4.0)
 		"cura":
@@ -161,6 +163,10 @@ static func processar(p: Partida, delta: float) -> void:
 					alvo.y = Mapa.altura_em(alvo)
 					var atk2: Entidade = reg["atk"] if reg["atk"] != null and is_instance_valid(reg["atk"]) else null
 					p.causar_dano_area(atk2, reg["time"], float(ef["dano"]) * float(reg["mult"]), ef["tipo_dano"], 1.6, alvo)
+					if ef.has("lento"):
+						for e2: Entidade in p.inimigos_em(alvo, 2.0, reg["time"]):
+							if not e2.eh_estrutura:
+								e2.aplicar_lento(float(ef["lento"]), 1.2)
 					Efeitos.raio(p, alvo + Vector3(1.5, 14, -1.5), alvo, ef.get("cor", Color.WHITE), 0.25)
 					Efeitos.explosao(p, alvo + Vector3(0, 0.3, 0), 1.6, ef.get("cor", Color.WHITE))
 					p.tocar_som("explosao_bolsa", alvo, -4.0)

@@ -50,6 +50,8 @@ var _t_gatilho := 0.0
 # Casa
 var _t_filho := 0.0
 var _acum_imposto := 0.0
+var _acum_renda := 0.0
+var _t_revela := 0.0
 var _variante := 0
 
 # Extrator de ouro
@@ -331,6 +333,20 @@ func passo(delta: float) -> void:
 		_processar_extrator(delta)
 	if caldeirao:
 		_processar_oleo(delta)
+	if info.has("renda"):
+		_acum_renda += float(info["renda"]) * delta
+		if _acum_renda >= 5.0:
+			jogador.receber_ouro(int(_acum_renda))
+			_acum_renda -= int(_acum_renda)
+	if info.has("revela"):
+		_t_revela -= delta
+		if _t_revela <= 0.0:
+			_t_revela = 1.0
+			for e: Estrutura in partida.estruturas:
+				if e.escondida() and e.inimigo_de(time) and e.global_position.distance_to(global_position) < float(info["revela"]):
+					e.revelar()
+					if jogador.humano:
+						jogador.avisar("A Torre de Vigia achou uma armadilha!", Color("#ffd870"), e.global_position)
 	_processar_torre(delta)
 
 
@@ -637,6 +653,13 @@ func _aura() -> void:
 				Efeitos.brilho_cura(partida, e.global_position, Color("#6aff9a"))
 		if algum and topo:
 			topo.rotation.y += 0.5
+	if info.has("inspira"):
+		for u: Unidade in partida.aliados_em(global_position, r, time):
+			if not u.eh_coletor():
+				u.aplicar_bonus("furia", info["inspira"], 1.5)
+				u.aplicar_bonus("pressa", info["inspira"] * 0.66, 1.5)
+		if topo:
+			topo.rotation.y += 0.2
 	if info.has("protecao"):
 		for u: Unidade in partida.aliados_em(global_position, r, time):
 			u.aplicar_protecao(info["protecao"])
@@ -870,6 +893,8 @@ func morrer(atacante: Entidade = null) -> void:
 	if not vivo:
 		return
 	super.morrer(atacante)
+	if info["categoria"] != "barreira" or tipo == "portao":
+		partida.tremer(global_position, 0.3 + 0.08 * maxi(tam.x, tam.y))
 	for u: Unidade in guarnicao.duplicate():
 		u.expulsar()
 	guarnicao.clear()

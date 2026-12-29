@@ -20,6 +20,10 @@ const PALETAS := {
 		"madeira": Color("#3a2a2e"), "detalhe": Color("#e6dcc4"), "brilho": Color("#c070ff"), "janela": Color("#120c18")},
 	"afogados": {"parede": Color("#5e7068"), "pedra": Color("#44544e"), "base": Color("#2e3a36"),
 		"madeira": Color("#4a3e30"), "detalhe": Color("#9a8a5a"), "brilho": Color("#5affc8"), "janela": Color("#0e1a18")},
+	"forjados": {"parede": Color("#8a7a6a"), "pedra": Color("#5a524c"), "base": Color("#3e3834"),
+		"madeira": Color("#5a3e2a"), "detalhe": Color("#c08a3a"), "brilho": Color("#ff9a4a"), "janela": Color("#1a1210")},
+	"feras": {"parede": Color("#a0805a"), "pedra": Color("#6a5a48"), "base": Color("#4a3c2c"),
+		"madeira": Color("#5a3a22"), "detalhe": Color("#e6dcc4"), "brilho": Color("#ff7a4a"), "janela": Color("#1e140c")},
 }
 
 
@@ -45,6 +49,7 @@ static func estrutura(tipo: String, faccao: String, cor: Color) -> Dictionary:
 		"santuario": _santuario(v, w, d, pal, telhado, faccao)
 		"casa": _casa(v, w, d, pal, telhado, faccao)
 		"doca": _doca(v, w, d, pal, telhado)
+		"mercado": _mercado(v, w, d, pal, telhado)
 		"extrator":
 			var h := _extrator(v, w, d, pal, telhado)
 			topo = _extrator_roda(pal)
@@ -195,6 +200,36 @@ static func _deposito(v: VoxelBuilder, w: int, d: int, pal: Dictionary, telhado:
 	v.caixa(Vector3i(5, 2, 3), Vector3i(5, 2, 4), Color("#ffd75a"), 0.8, 0.25)
 
 
+## Mercado: barracas listradas, balcões de mercadoria e um poço no meio.
+static func _mercado(v: VoxelBuilder, w: int, d: int, pal: Dictionary, telhado: Color) -> void:
+	_laje(v, 0, 0, w - 1, d - 1, 0, 0, pal["base"])
+	for x in w:
+		for z in d:
+			if (x + z) % 3 == 0:
+				v.por(Vector3i(x, 0, z), pal["pedra"])
+	var cores := [telhado, Color("#efe6d2"), Color("#d8a040"), telhado.darkened(0.25)]
+	var bancas := [Vector2i(1, 1), Vector2i(w - 5, 1), Vector2i(1, d - 5)]
+	for i in bancas.size():
+		var b: Vector2i = bancas[i]
+		for c in [Vector2i(0, 0), Vector2i(3, 0), Vector2i(0, 3), Vector2i(3, 3)]:
+			v.caixa(Vector3i(b.x + c.x, 1, b.y + c.y), Vector3i(b.x + c.x, 5, b.y + c.y), pal["madeira"])
+		for x in range(-1, 5):  # toldo listrado
+			v.caixa(Vector3i(b.x + x, 6, b.y - 1), Vector3i(b.x + x, 6, b.y + 4), cores[(x + i) % 2 * (1 + i % 2)])
+		v.caixa(Vector3i(b.x, 2, b.y + 1), Vector3i(b.x + 3, 2, b.y + 2), pal["madeira"].lightened(0.2))  # balcão
+		var merc := [Color("#c84a3a"), Color("#e8c84a"), Color("#6aa84a"), Color("#d4a94a")]
+		for k in 4:
+			v.por(Vector3i(b.x + k % 4, 3, b.y + 1 + k % 2), merc[(k + i) % 4], 0.3 if k == 3 else 0.0)
+	# poço / chafariz
+	var cx := w - 3
+	var cz := d - 3
+	v.caixa(Vector3i(cx - 1, 1, cz - 1), Vector3i(cx + 1, 2, cz + 1), pal["pedra"])
+	v.por(Vector3i(cx, 2, cz), Color("#4aa0d8"), 0.5)
+	v.caixa(Vector3i(cx, 3, cz), Vector3i(cx, 5, cz), pal["madeira"])
+	_bandeira(v, cx, 6, cz, telhado, pal["madeira"])
+	# sacos de moedas
+	v.caixa(Vector3i(w - 2, 1, 1), Vector3i(w - 2, 2, 2), Color("#d4a94a"), 0.6, 0.3)
+
+
 ## Doca: píer de tábuas sobre estacas, galpão, guindaste com corda e bandeira.
 static func _doca(v: VoxelBuilder, w: int, d: int, pal: Dictionary, telhado: Color) -> void:
 	var mad: Color = pal["madeira"]
@@ -262,6 +297,24 @@ static func _santuario(v: VoxelBuilder, w: int, d: int, pal: Dictionary, telhado
 			v.caixa(Vector3i(2, 21, 4), Vector3i(6, 21, 4), pal["madeira"])
 			v.caixa(Vector3i(3, 17, 3), Vector3i(5, 20, 5), Color("#7a8a5a"), 0.0, 0.35)
 			v.por(Vector3i(4, 16, 4), pal["brilho"], 2.5)
+		"forjados":
+			# bigorna gigante com runa acesa
+			v.caixa(Vector3i(2, 14, 3), Vector3i(6, 15, 5), Color("#3a3d42"), 0.0, 0.4)
+			v.caixa(Vector3i(3, 16, 2), Vector3i(5, 17, 6), Color("#4a4d52"), 0.0, 0.45)
+			v.caixa(Vector3i(4, 16, 7), Vector3i(4, 16, 7), Color("#4a4d52"), 0.0, 0.45)
+			v.caixa(Vector3i(3, 17, 4), Vector3i(5, 17, 4), pal["brilho"], 2.5)
+		"feras":
+			# círculo de pedras em pé com uma caveira de chifres
+			for k in 6:
+				var ang := TAU * k / 6.0
+				var px := 4 + roundi(cos(ang) * 3.0)
+				var pz := 4 + roundi(sin(ang) * 3.0)
+				v.caixa(Vector3i(px, 14, pz), Vector3i(px, 16 + k % 2 * 2, pz), pal["pedra"])
+			v.caixa(Vector3i(3, 14, 3), Vector3i(5, 16, 5), pal["detalhe"])
+			v.caixa(Vector3i(2, 17, 4), Vector3i(6, 17, 4), pal["detalhe"])
+			v.por(Vector3i(2, 18, 4), pal["detalhe"])
+			v.por(Vector3i(6, 18, 4), pal["detalhe"])
+			v.por(Vector3i(4, 15, 6), pal["brilho"], 2.0)
 		_:
 			_cone(v, 4.0, 4.0, 2.6, 14, 6, telhado)
 			v.caixa(Vector3i(3, 20, 3), Vector3i(4, 22, 4), pal["detalhe"], 0.8)
@@ -324,9 +377,34 @@ static func _torre_base(v: VoxelBuilder, w: int, d: int, pal: Dictionary, _telha
 		"totem_devorador": alto = 5
 		"poco_lodo": alto = 3
 		"torre_chamas", "torre_canhao", "torre_bombas": alto = 10
+		"torre_vigia": alto = 16
+		"estandarte_guerra": alto = 2
+		"torre_morteiro", "torre_vapor": alto = 8
+		"torre_espinhos": alto = 6
 	_laje(v, 0, 0, w - 1, d - 1, 0, 0, pal["base"])
 	if tipo == "obelisco":
 		_laje(v, 1, 1, w - 2, d - 2, 1, alto - 1, pal["pedra"])
+		return alto
+	if tipo == "torre_vigia":
+		# torre fina de madeira com escada e plataforma
+		for c in [Vector2i(0, 0), Vector2i(w - 1, 0), Vector2i(0, d - 1), Vector2i(w - 1, d - 1)]:
+			v.caixa(Vector3i(c.x, 1, c.y), Vector3i(c.x, alto - 1, c.y), pal["madeira"])
+		for y in range(3, alto, 4):
+			v.caixa(Vector3i(0, y, 0), Vector3i(w - 1, y, 0), pal["madeira"].darkened(0.2))
+			v.caixa(Vector3i(0, y, d - 1), Vector3i(w - 1, y, d - 1), pal["madeira"].darkened(0.2))
+		return alto
+	if tipo == "estandarte_guerra":
+		_laje(v, 0, 0, w - 1, d - 1, 1, 1, pal["pedra"])
+		return alto
+	if tipo == "torre_espinhos":
+		# tronco grosso de árvore com raízes
+		for x in w:
+			for z in d:
+				var dc := Vector2(x - (w - 1) * 0.5, z - (d - 1) * 0.5).length()
+				if dc <= w * 0.42:
+					v.caixa(Vector3i(x, 1, z), Vector3i(x, alto - 1, z), Color("#5a3a22").darkened(0.1 * float((x + z) % 2)))
+				elif dc <= w * 0.55 and (x + z) % 3 == 0:
+					v.por(Vector3i(x, 1, z), Color("#4a2e1a"))
 		return alto
 	if tipo == "poco_lodo":
 		# poço redondo de pedra com lodo brilhante dentro
@@ -361,6 +439,42 @@ static func _torre_topo(tipo: String, pal: Dictionary, telhado: Color, faccao: S
 	var t := VoxelBuilder.new(T)
 	t.variacao = 0.06
 	match tipo:
+		"torre_vigia":
+			t.caixa(Vector3i(-3, 0, -3), Vector3i(2, 0, 2), pal["madeira"].lightened(0.1))
+			for c in [Vector2i(-3, -3), Vector2i(2, -3), Vector2i(-3, 2), Vector2i(2, 2)]:
+				t.caixa(Vector3i(c.x, 1, c.y), Vector3i(c.x, 3, c.y), pal["madeira"])
+			_cone(t, 0.0, 0.0, 3.6, 4, 3, telhado)
+			t.por(Vector3i(0, 2, 2), Color("#ffd870"), 2.0)  # lampião
+		"estandarte_guerra":
+			t.caixa(Vector3i(0, 0, 0), Vector3i(0, 16, 0), pal["madeira"])
+			t.caixa(Vector3i(-3, 15, 0), Vector3i(3, 15, 0), pal["madeira"])
+			t.caixa(Vector3i(-3, 8, 0), Vector3i(3, 14, 0), telhado)
+			for x in [-3, -1, 1, 3]:
+				t.por(Vector3i(x, 7, 0), telhado.darkened(0.25))
+			t.caixa(Vector3i(-1, 10, 1), Vector3i(1, 12, 1), pal["detalhe"], 0.6)
+			t.por(Vector3i(0, 17, 0), pal["detalhe"], 0.5, 0.3)
+		"torre_morteiro":
+			t.caixa(Vector3i(-3, 0, -3), Vector3i(2, 1, 2), Color("#4a4d52"), 0.0, 0.3)
+			for k in 7:  # tubo grosso inclinado
+				t.caixa(Vector3i(-2, 2 + k, -2 + k / 2), Vector3i(1, 2 + k, 1 + k / 2), Color("#3a3d42"), 0.0, 0.35)
+			t.caixa(Vector3i(-1, 9, 2), Vector3i(0, 9, 3), Color("#1a1a1e"))
+			t.por(Vector3i(2, 2, -3), Color("#ff9a4a"), 1.5)
+		"torre_vapor":
+			t.caixa(Vector3i(-3, 0, -3), Vector3i(2, 3, 2), Color("#6a5a4a"))  # caldeira
+			t.caixa(Vector3i(-3, 1, -3), Vector3i(2, 1, 2), Color("#c08a3a"), 0.2, 0.4)
+			for x in [-3, 1]:  # dois canos
+				t.caixa(Vector3i(x, 2, 0), Vector3i(x + 1, 3, 6), Color("#3a3d42"), 0.0, 0.4)
+				t.caixa(Vector3i(x, 2, 7), Vector3i(x + 1, 3, 7), Color("#c08a3a"), 0.0, 0.4)
+			t.caixa(Vector3i(-1, 4, -2), Vector3i(0, 8, -1), Color("#4a4d52"), 0.0, 0.3)  # chaminé
+			t.por(Vector3i(-1, 9, -2), Color("#ff9a4a"), 2.0)
+		"torre_espinhos":
+			for k in 10:  # copa espinhosa
+				var ang := TAU * k / 10.0
+				var b := Vector3(cos(ang) * 2.5, 2.0 + float(k % 3), sin(ang) * 2.5)
+				t.linha(Vector3(0, 0, 0), b, Color("#4a6a2a"))
+				t.linha(b, b * 1.6 + Vector3(0, 1, 0), Color("#e6dcc4"))
+			t.esfera(Vector3(0, 3.0, 0), 2.6, Color("#3e5a24"))
+			t.esfera(Vector3(0, 4.5, 0), 1.0, Color("#ff7a4a"), 1.5)
 		"torre_flechas", "posto_guarda", "torre_sino":
 			for c in [Vector2i(-3, -3), Vector2i(2, -3), Vector2i(-3, 2), Vector2i(2, 2)]:
 				t.caixa(Vector3i(c.x, 1, c.y), Vector3i(c.x, 4, c.y), pal["madeira"])
@@ -570,5 +684,10 @@ static func _enfeite_faccao(v: VoxelBuilder, faccao: String, pal: Dictionary, ti
 		"afogados":
 			v.geada(Color("#4a7a4a"), 0.25, 17)  # musgo e algas no topo
 			v.veias(pal["brilho"], 0.6, 19, 0.015, 0.09)
+		"forjados":
+			if tipo in ["fortaleza", "quartel", "ferraria", "santuario"]:
+				v.veias(pal["brilho"], 0.7, 23, 0.012, 0.09)  # brasas nas frestas
+		"feras":
+			v.geada(Color("#6a8a3a"), 0.2, 29)  # capim e cipó no topo
 		"goblins":
 			pass

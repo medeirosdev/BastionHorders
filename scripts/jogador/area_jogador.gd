@@ -225,8 +225,22 @@ func _atualizar_camera() -> void:
 	zoom = clampf(zoom, ZOOM_MIN, ZOOM_MAX_ESPECTADOR if jogador == null else ZOOM_MAX)
 	inclinacao = clampf(inclinacao, 0.45, 1.45)
 	var off := Vector3(sin(giro) * cos(inclinacao), sin(inclinacao), cos(giro) * cos(inclinacao)) * zoom
-	camera.global_position = foco + off
-	camera.look_at(foco, Vector3.UP)
+	var tremor := Vector3.ZERO
+	if _trauma > 0.0:  # tremor de câmera (só visual)
+		var k := _trauma * _trauma * zoom * 0.022
+		var t := Time.get_ticks_msec() * 0.001
+		tremor = Vector3(sin(t * 47.0) + sin(t * 31.0) * 0.5, sin(t * 53.0) * 0.6, cos(t * 41.0) + cos(t * 23.0) * 0.5) * k
+	camera.global_position = foco + off + tremor
+	camera.look_at(foco + tremor * 0.6, Vector3.UP)
+
+
+var _trauma := 0.0
+
+
+func tremer(pos: Vector3, forca: float) -> void:
+	var d := Vector2(pos.x - foco.x, pos.z - foco.z).length()
+	var perto := clampf(1.0 - d / (18.0 + zoom), 0.0, 1.0)
+	_trauma = minf(1.0, _trauma + forca * perto)
 
 
 ## Move o foco em coordenadas da tela (x: direita, y: para baixo), seguindo o giro.
@@ -251,6 +265,7 @@ func _na_vista(p: Vector2) -> bool:
 # --- Ciclo -------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	_trauma = maxf(0.0, _trauma - delta * 1.8)
 	if Partida.desligar.has("area"):
 		return
 	if partida == null or partida.mapa == null:
@@ -1418,11 +1433,12 @@ func _layout_hud() -> void:
 	y += 38.0 * s
 	var itens: Array = []
 	var lt := (larg_lat - pad * 2.0 - 6.0 * s) / 2.0
-	var at := 52.0 * s
-	for i in 12:
+	# 7 fileiras de 2; encolhem um pouco em telas baixas para sobrar espaço à dica
+	var at := clampf((size.y - y - 160.0 * s) / 7.0 - 6.0 * s, 40.0 * s, 52.0 * s)
+	for i in 14:
 		itens.append(Rect2(lat.position.x + pad + (i % 2) * (lt + 6.0 * s), y + (i / 2) * (at + 6.0 * s), lt, at))
 	_r["itens"] = itens
-	var fim_itens := y + 6 * (at + 6.0 * s)
+	var fim_itens := y + 7 * (at + 6.0 * s)
 	_r["dica"] = Rect2(lat.position.x + pad, fim_itens + 4.0 * s, larg_lat - pad * 2.0, size.y - fim_itens - 16.0 * s)
 	_r["painel"] = Rect2(12.0 * s, size.y - 126.0 * s, minf(540.0 * s, lat.position.x - 24.0 * s), 114.0 * s)
 	_r["topo"] = Rect2(12.0 * s, 10.0 * s, minf(600.0 * s, lat.position.x * 0.5 - 150.0 * s), 46.0 * s)

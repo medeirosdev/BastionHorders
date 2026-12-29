@@ -62,6 +62,8 @@ static func _particulas(pai: Node, pos: Vector3, cor: Color, qtd: int, vel: floa
 
 static func explosao(partida: Partida, pos: Vector3, raio: float, cor: Color) -> void:
 	_particulas(partida.mundo, pos, cor, int(10 + raio * 10), 2.5 + raio * 2.0, 0.6, -7.0, 1.0 + raio * 0.3)
+	if raio >= 1.4:
+		partida.tremer(pos, minf(0.6, raio * 0.12))
 	if raio >= 1.0:
 		var luz := OmniLight3D.new()
 		luz.light_color = cor
@@ -191,3 +193,31 @@ static func marcador(partida: Partida, pos: Vector3, cor: Color, camada: int) ->
 	var tw := mi.create_tween()
 	tw.tween_property(mi, "scale", Vector3(0.3, 1, 0.3), 0.45)
 	tw.tween_callback(mi.queue_free)
+
+
+const FONTE_TEXTO: Font = preload("res://assets/fonts/Inter-SemiBold.otf")
+
+
+## Texto que sobe e some (ouro ganho, nível, estrela). Só aparece se algum
+## humano enxerga o ponto. Visual: não mexe na simulação.
+static func texto(partida: Partida, pos: Vector3, txt: String, cor: Color, tamanho := 44) -> void:
+	if not partida.visivel_para_humanos(pos):
+		return
+	var l := Label3D.new()
+	l.text = txt
+	l.modulate = cor
+	l.outline_modulate = Color(0, 0, 0, 0.85)
+	l.outline_size = 10
+	l.font_size = tamanho
+	l.pixel_size = 0.006
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.render_priority = 5
+	l.font = FONTE_TEXTO
+	partida.mundo.add_child(l)
+	l.global_position = pos + Vector3(randf_range(-0.2, 0.2), 1.4, 0)
+	var tw := l.create_tween().set_parallel(true)
+	tw.tween_property(l, "global_position:y", l.global_position.y + 1.1, 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.6)
+	tw.tween_property(l, "outline_modulate:a", 0.0, 0.5).set_delay(0.6)
+	tw.chain().tween_callback(l.queue_free)

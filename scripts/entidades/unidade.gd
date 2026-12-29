@@ -108,6 +108,14 @@ func configurar(p: Partida, j: Jogador, t: String) -> void:
 	vida_util = info.get("vida_util", 0.0)
 	voa = info.get("voa", false)
 	heroi = info.get("heroi", false)
+	# bônus de facção nos atributos
+	match j.faccao:
+		"forjados":
+			hp_max *= 1.2
+			hp = hp_max
+			velocidade *= 0.9
+		"feras":
+			velocidade *= 1.15
 	barco = info.get("barco", false)
 	var esc: float = info.get("escala", 1.0)
 	altura_alvo = 0.75 * esc + (ALTURA_VOO if voa else 0.0)
@@ -876,6 +884,8 @@ func ganhar_abate() -> void:
 		hp += hp_max - antes
 		dano *= ganho
 		Efeitos.brilho_cura(partida, global_position, Color("#ffd870"))
+		if jogador.humano:
+			Efeitos.texto(partida, global_position, ("Nível %d!" % nivel()) if heroi else "★ Veterano", Color("#ffe6a0"), 48)
 		_mostrar_estrelas()
 		if heroi and jogador.humano:
 			jogador.avisar("%s chegou ao nível %d!" % [info["nome"], nivel()], Color("#ffd870"))
@@ -958,7 +968,7 @@ func _pensar_caravana() -> void:
 	var destino_car: Estrutura = _rota_car[1]
 	if destino_car.distancia_borda(global_position) < 1.0:
 		if carga > 0:
-			jogador.receber_ouro(carga)
+			jogador.receber_ouro(int(carga * (1.25 if jogador.tem_predio("mercado") else 1.0)))
 			partida.tocar_som("moeda", global_position, -10.0)
 		var origem: Estrutura = _rota_car[0]
 		_rota_car = [destino_car, origem]
@@ -994,7 +1004,7 @@ func _pensar_coleta() -> void:
 		1:
 			_t_coleta -= PENSAR
 			if _t_coleta <= 0.0:
-				carga = mina.extrair(info.get("carga", 10)) if is_instance_valid(mina) else 0
+				carga = mina.extrair(int(info.get("carga", 10) * (1.25 if jogador.faccao == "forjados" else 1.0))) if is_instance_valid(mina) else 0
 				saco.visible = carga > 0
 				_estado_coleta = 2 if carga > 0 else 0
 				_deposito = null
@@ -1005,7 +1015,10 @@ func _pensar_coleta() -> void:
 					return
 				_caminhar(_deposito.global_position)
 			if _deposito.distancia_borda(global_position) < 0.9:
-				jogador.receber_ouro(roundi(carga * (partida.ambiente.mult_coleta() if partida.ambiente else 1.0)))
+				var ganho := roundi(carga * (partida.ambiente.mult_coleta() if partida.ambiente else 1.0))
+				jogador.receber_ouro(ganho)
+				if jogador.humano and ganho > 0:
+					Efeitos.texto(partida, global_position, "+%d" % ganho, Color("#ffd870"), 34)
 				if mina != null and is_instance_valid(mina) and mina.meteoro:
 					partida.estatisticas.marcar(jogador, "meteoro")
 				if jogador.humano and partida.visivel_para_humanos(global_position):

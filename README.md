@@ -2,12 +2,12 @@
 
 # ⚔️ BASTION HORDERS
 
-**RTS de hordas em voxel: muralhas, torres, cinco facções e batalhas em tela dividida ou online.**
+**RTS de hordas em voxel: muralhas, torres, sete facções e batalhas em tela dividida ou online.**
 
 ![Godot 4.8](https://img.shields.io/badge/Godot-4.8-478cbf?logo=godotengine&logoColor=white)
 ![GDScript](https://img.shields.io/badge/GDScript-100%25-355570)
 ![Modos](https://img.shields.io/badge/1v1%20·%202v2%20·%20sobreviv%C3%AAncia%20·%20online-local%20e%20rede-e9c27a)
-![Facções](https://img.shields.io/badge/fac%C3%A7%C3%B5es-5-b06aff)
+![Facções](https://img.shields.io/badge/fac%C3%A7%C3%B5es-7-b06aff)
 
 <img src="docs/screenshots/menu.jpg" width="900" alt="Menu do Bastion Horders">
 
@@ -78,6 +78,19 @@ poder global capaz de virar a luta.
 | ❄️ | **Mágicos** | Poucos e poderosos | Estruturas se regeneram · torres com +1,5 de alcance |
 | ☄️ | **Corrompidos** | Filhos do meteoro | Roubam vida · inimigos mortos podem voltar como Ecos |
 | 🌊 | **Afogados** | O que o pântano engoliu | Curam-se fora de combate · todo ataque deixa o inimigo lento |
+| 🔨 | **Forjados** | O clã da bigorna | +20% de vida e 10% mais lentos · coletores carregam 25% a mais |
+| 🐺 | **Feras** | A tribo das presas | 15% mais rápidos · cada abate cura 20% da vida de quem matou |
+
+<table>
+<tr>
+<td><img src="docs/screenshots/forjados.jpg" alt="Forjados"></td>
+<td><img src="docs/screenshots/feras.jpg" alt="Feras"></td>
+</tr>
+<tr>
+<td align="center"><sub>Forjados: minerador, machadeiro, besteiro, quebra-escudos, runista e canhão a vapor</sub></td>
+<td align="center"><sub>Feras: catador, presa, lançador, brutamontes, xamã dos ossos e rinoceronte-aríete</sub></td>
+</tr>
+</table>
 
 Cada facção tem 11 unidades: coletor, básica, à distância, pesada, especial, cerco,
 batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusiva e um
@@ -90,6 +103,8 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 | Mágicos | Obelisco | Grande Nevasca |
 | Corrompidos | Totem Devorador (drena vida) | Chuva de Meteoros |
 | Afogados | Poço de Lodo (atola o inimigo) | Maré Alta |
+| Forjados | Canhão Gêmeo (tiros pesados que furam armadura) | Terremoto |
+| Feras | Árvore de Espinhos (leques de espinhos) | Debandada (oito lobos) |
 
 ## O que tem dentro
 
@@ -99,6 +114,9 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 - Caldeirão de óleo fervente em cima da muralha.
 - Armadilhas escondidas (fosso de estacas, mina terrestre) que o inimigo só vê quando pisa nelas ou quando um batedor as encontra.
 - Oito torres comuns mais uma exclusiva de cada facção, todas com **dois ramos** de melhoria à escolha.
+- **Morteiro**: alcance enorme e dano de fogo em área, mas cego para quem chega perto.
+- **Torre de Vigia**: barata, enxerga muito longe e revela armadilhas escondidas em volta.
+- **Estandarte de Guerra**: os soldados por perto causam 15% mais dano e atacam mais rápido.
 - Guarnição: arqueiros sobem em torres e muros e ganham alcance.
 
 **Economia**
@@ -106,6 +124,8 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 - Casas de moradores que tomam café, leem, conversam, brincam, têm filhos e pagam imposto.
 - Extrator de ouro ligado ao depósito por **canos**. O inimigo pode cortar os canos.
 - Caravanas que rendem mais quanto mais longe viajam e que podem ser saqueadas.
+- **Mercado**: rende ouro sozinho e faz as caravanas pagarem 25% a mais.
+- Ouro coletado, recompensas e subidas de nível aparecem flutuando sobre as unidades, e a câmera treme com explosões e prédios caindo.
 - Barra de cima com a renda por minuto, o tamanho do exército e um aviso piscando quando há coletores parados.
 - Relíquias no mapa (ouro, visão, velocidade), capturadas por quem ficar perto delas.
 
@@ -137,7 +157,7 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 
 **Progressão**
 - **Tela pós-partida** com placar, gráficos de exército e de ouro ao longo do tempo, a unidade mais letal de cada um e o herói da partida.
-- **20 conquistas**, como vencer com cada facção, vencer em menos de 12 minutos, desembarcar de barco, andar sobre o rio congelado e derrotar um chefe da horda.
+- **22 conquistas**, como vencer com cada facção, vencer em menos de 12 minutos, desembarcar de barco, andar sobre o rio congelado e derrotar um chefe da horda.
 - **Perfil**: nome, cor e estandarte (fundo e emblema). O estandarte aparece na barra de cima, na sua Fortaleza e no placar, e vai junto para a partida online.
 
 ## Modos de jogo

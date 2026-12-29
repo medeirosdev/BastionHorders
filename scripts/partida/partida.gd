@@ -534,6 +534,12 @@ func _ajustar_cores() -> void:
 				break
 
 
+## Tremor de câmera para quem está olhando perto de `pos` (só visual).
+func tremer(pos: Vector3, forca: float) -> void:
+	for a: AreaJogador in areas:
+		a.tremer(pos, forca)
+
+
 func humanos_veem() -> bool:
 	for a: AreaJogador in areas:
 		if a.jogador != null:
@@ -1568,11 +1574,15 @@ func ao_morrer(e: Entidade, atacante: Entidade) -> void:
 			j.mortes += 1
 		if atacante is Unidade and is_instance_valid(atacante) and atacante.vivo:
 			(atacante as Unidade).ganhar_abate()
+			if atacante.jogador and atacante.jogador.faccao == "feras":  # devoram a presa
+				(atacante as Unidade).curar(atacante.hp_max * 0.2)
 			estatisticas.abate(atacante as Unidade, e)
 		var premio: int = e.get_meta("premio") if e.has_meta("premio") else e.info.get("recompensa", 0)
 		if premio > 0 and atacante != null and is_instance_valid(atacante) and atacante.jogador != null and atacante.jogador != neutros:
 			atacante.jogador.receber_ouro(premio)
 			Efeitos.brilho_cura(self, e.global_position, Color("#ffd23f"))
+			if atacante.jogador.humano:
+				Efeitos.texto(self, e.global_position, "+%d" % premio, Color("#ffd870"), 52)
 			_checar_acampamentos(atacante.jogador)
 		tocar_som("morte_desmontar", e.global_position, -8.0)
 		var u := e as Unidade

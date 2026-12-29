@@ -57,6 +57,8 @@ func _init() -> void:
 	else:
 		var lista: Array = Dados.itens_aba(0, faccao) + ["fortaleza"] if modo == "estruturas" else Dados.itens_aba(3, faccao)
 		for t: String in lista:
+			if not Dados.ESTRUTURAS.has(t):
+				continue  # a aba Base também lista unidades (caravana, barco)
 			var e := ModelosRTS.estrutura(t, faccao, cor)
 			var tam: Vector2i = Dados.ESTRUTURAS[t]["tam"]
 			var mi := MeshInstance3D.new()

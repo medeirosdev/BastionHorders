@@ -101,8 +101,32 @@ const FACCOES := {
 			"ferraria": "Forja Úmida", "oficina": "Estaleiro", "santuario": "Santuário da Maré",
 		},
 	},
+	"forjados": {
+		"nome": "Forjados", "cor_ui": Color("#ff9a4a"),
+		"desc": "O clã da bigorna. Baixos, teimosos e blindados: mineram mais e aguentam mais pancada.",
+		"bonus": "Unidades com +20% de vida e 10% mais lentas · coletores carregam 25% a mais",
+		"unidades": ["minerador", "machadeiro", "besteiro", "quebra_escudos", "runista", "canhao_vapor"],
+		"extras": ["batedor_tunel", "carneiro_guerra", "dirigivel", "minador", "heroi_forjado"],
+		"torre": "torre_vapor",
+		"predios": {
+			"fortaleza": "Salão da Montanha", "fazenda": "Cervejaria", "quartel": "Salão de Guerra", "deposito": "Cofre de Pedra",
+			"ferraria": "Grande Forja", "oficina": "Engenharia", "santuario": "Templo da Runa",
+		},
+	},
+	"feras": {
+		"nome": "Feras", "cor_ui": Color("#e8705a"),
+		"desc": "A tribo das presas. Rápidos e famintos: cada abate fecha as feridas do caçador.",
+		"bonus": "Unidades 15% mais rápidas · cada abate cura 20% da vida de quem matou",
+		"unidades": ["catador", "presa", "lancador", "brutamontes", "xama_ossos", "rinoceronte"],
+		"extras": ["corredor", "montador_lobo", "gaviao", "toupeira", "heroi_fera"],
+		"torre": "torre_espinhos",
+		"predios": {
+			"fortaleza": "Covil do Alfa", "fazenda": "Toca", "quartel": "Arena de Ossos", "deposito": "Pilha de Presas",
+			"ferraria": "Forja de Ossos", "oficina": "Curral de Guerra", "santuario": "Círculo de Pedras",
+		},
+	},
 }
-const ORDEM_FACCOES := ["humanos", "goblins", "magicos", "corrompidos", "afogados"]
+const ORDEM_FACCOES := ["humanos", "goblins", "magicos", "corrompidos", "afogados", "forjados", "feras"]
 
 # -----------------------------------------------------------------------------
 # UNIDADES
@@ -448,6 +472,142 @@ const UNIDADES := {
 		"dano": 30, "tipo_dano": "corte", "recarga": 1.3, "alcance": 1.4, "area": 1.0, "raio": 0.55,
 		"heroi": true, "habilidades": ["ancora", "mare", "afogar"],
 	},
+	# --- Forjados --------------------------------------------------------------
+	"minerador": {
+		"nome": "Minerador", "slot": "coletor", "modelo": "anao_minerador", "escala": 0.85,
+		"custo": 80, "tempo": 8.0, "pop": 1, "hp": 150, "armadura": "pesada", "vel": 3.3, "visao": 6.0,
+		"carga": 12, "tempo_coleta": 2.4, "raio": 0.42,
+	},
+	"machadeiro": {
+		"nome": "Machadeiro", "slot": "basico", "modelo": "anao_machado", "escala": 0.85,
+		"custo": 65, "tempo": 6.5, "pop": 1, "hp": 120, "armadura": "pesada", "vel": 3.0, "visao": 7.0,
+		"dano": 11, "tipo_dano": "corte", "recarga": 1.1, "alcance": 1.1, "raio": 0.36,
+	},
+	"besteiro": {
+		"nome": "Besteiro", "slot": "distancia", "modelo": "anao_besteiro", "escala": 0.85,
+		"custo": 90, "tempo": 7.5, "pop": 1, "hp": 85, "armadura": "leve", "vel": 2.9, "visao": 9.0,
+		"dano": 15, "tipo_dano": "balistico", "recarga": 2.0, "alcance": 7.5, "projetil": "virote", "raio": 0.36,
+	},
+	"quebra_escudos": {
+		"nome": "Quebra-Escudos", "slot": "pesado", "modelo": "anao_martelo", "escala": 0.95,
+		"custo": 210, "tempo": 14.0, "pop": 3, "hp": 520, "armadura": "pesada", "vel": 2.3, "visao": 7.0,
+		"dano": 28, "tipo_dano": "balistico", "recarga": 1.8, "alcance": 1.3, "area": 1.0, "raio": 0.55,
+	},
+	"runista": {
+		"nome": "Runista", "slot": "especial", "modelo": "anao_runista", "escala": 0.85,
+		"custo": 150, "tempo": 11.0, "pop": 2, "hp": 120, "armadura": "leve", "vel": 2.8, "visao": 8.0,
+		"dano": 10, "tipo_dano": "magico", "recarga": 1.6, "alcance": 6.0, "projetil": "raio_runico",
+		"cura": 8.0, "raio_cura": 5.0, "raio": 0.36,
+	},
+	"canhao_vapor": {
+		"nome": "Canhão a Vapor", "slot": "cerco", "modelo": "canhao_vapor", "escala": 0.8,
+		"custo": 240, "tempo": 16.0, "pop": 3, "hp": 300, "armadura": "pesada", "vel": 1.7, "visao": 9.0,
+		"dano": 52, "tipo_dano": "cerco", "recarga": 4.5, "alcance": 11.0, "min_alcance": 3.0, "area": 1.4,
+		"projetil": "bala", "raio": 0.7,
+	},
+	# --- Feras ------------------------------------------------------------------
+	"catador": {
+		"nome": "Catador", "slot": "coletor", "modelo": "fera_catador", "escala": 0.8,
+		"custo": 65, "tempo": 6.5, "pop": 1, "hp": 130, "armadura": "leve", "vel": 3.6, "visao": 6.5,
+		"carga": 12, "tempo_coleta": 2.0, "raio": 0.4,
+	},
+	"presa": {
+		"nome": "Presa", "slot": "basico", "modelo": "fera_lobo", "escala": 0.8,
+		"custo": 55, "tempo": 5.5, "pop": 1, "hp": 105, "armadura": "leve", "vel": 3.3, "visao": 7.5,
+		"dano": 11, "tipo_dano": "corte", "recarga": 0.9, "alcance": 1.0, "raio": 0.35,
+	},
+	"lancador": {
+		"nome": "Lançador de Dardos", "slot": "distancia", "modelo": "fera_dardos", "escala": 0.8,
+		"custo": 75, "tempo": 6.5, "pop": 1, "hp": 75, "armadura": "leve", "vel": 3.2, "visao": 9.0,
+		"dano": 10, "tipo_dano": "perfurante", "recarga": 1.3, "alcance": 6.0, "projetil": "flecha", "raio": 0.35,
+	},
+	"brutamontes": {
+		"nome": "Brutamontes", "slot": "pesado", "modelo": "fera_urso", "escala": 1.05,
+		"custo": 220, "tempo": 14.0, "pop": 3, "hp": 600, "armadura": "pesada", "vel": 2.6, "visao": 7.0,
+		"dano": 25, "tipo_dano": "corte", "recarga": 1.5, "alcance": 1.4, "area": 1.2, "raio": 0.65,
+	},
+	"xama_ossos": {
+		"nome": "Xamã dos Ossos", "slot": "especial", "modelo": "fera_xama", "escala": 0.8,
+		"custo": 140, "tempo": 10.0, "pop": 2, "hp": 105, "armadura": "leve", "vel": 3.0, "visao": 8.0,
+		"dano": 8, "tipo_dano": "magico", "recarga": 1.5, "alcance": 6.0, "projetil": "orbe",
+		"cura": 9.0, "raio_cura": 5.0, "raio": 0.35,
+	},
+	"rinoceronte": {
+		"nome": "Rinoceronte-Aríete", "slot": "cerco", "modelo": "rino_ariete", "escala": 0.75,
+		"desc": "Cerco corpo a corpo: arrebenta muros e portões com os chifres.",
+		"custo": 230, "tempo": 15.0, "pop": 3, "hp": 650, "armadura": "pesada", "vel": 2.4, "visao": 7.0,
+		"dano": 46, "tipo_dano": "cerco", "recarga": 2.6, "alcance": 1.4, "raio": 0.75,
+	},
+	# --- Extras dos Forjados ------------------------------------------------------
+	"batedor_tunel": {
+		"nome": "Batedor do Túnel", "slot": "batedor", "modelo": "anao_batedor", "escala": 0.85,
+		"desc": "Rápido para um anão e de visão longa. Descobre armadilhas escondidas por perto.",
+		"custo": 55, "tempo": 5.0, "pop": 1, "hp": 85, "armadura": "leve", "vel": 4.3, "visao": 12.0,
+		"dano": 6, "tipo_dano": "corte", "recarga": 0.9, "alcance": 1.0, "revela": true, "raio": 0.33,
+	},
+	"carneiro_guerra": {
+		"nome": "Carneiro de Guerra", "slot": "cavalaria", "modelo": "carneiro_guerra", "escala": 0.8,
+		"desc": "Investida: o primeiro golpe depois de correr dá dano dobrado.",
+		"custo": 170, "tempo": 12.0, "pop": 2, "hp": 320, "armadura": "pesada", "vel": 3.9, "visao": 8.0,
+		"dano": 16, "tipo_dano": "corte", "recarga": 1.2, "alcance": 1.3, "investida": true, "raio": 0.55,
+	},
+	"dirigivel": {
+		"nome": "Dirigível", "slot": "voador", "modelo": "dirigivel", "escala": 0.8,
+		"desc": "Voa por cima de muros e terreno e solta bombas pequenas.",
+		"custo": 160, "tempo": 13.0, "pop": 2, "hp": 170, "armadura": "pesada", "vel": 2.6, "visao": 10.0,
+		"dano": 14, "tipo_dano": "cerco", "recarga": 2.0, "alcance": 4.5, "area": 1.0, "projetil": "bomba", "voa": true, "raio": 0.55,
+	},
+	"minador": {
+		"nome": "Minador", "slot": "sapador", "modelo": "anao_minador", "escala": 0.85,
+		"desc": "Fura a base da muralha com a broca: em 5 s o trecho desaba.",
+		"custo": 110, "tempo": 10.0, "pop": 1, "hp": 170, "armadura": "pesada", "vel": 2.8, "visao": 7.0,
+		"dano": 6, "tipo_dano": "cerco", "recarga": 1.0, "alcance": 0.9, "sapa": true, "tempo_sapa": 5.0, "raio": 0.38,
+	},
+	"heroi_forjado": {
+		"nome": "Rei da Bigorna", "slot": "heroi", "modelo": "rei_bigorna", "escala": 0.95,
+		"desc": "Herói (um por vez). Sobe de nível com abates. Terremoto, Bastião e Chamado do Clã.",
+		"custo": 400, "tempo": 25.0, "pop": 3, "hp": 1050, "armadura": "pesada", "vel": 2.7, "visao": 10.0,
+		"dano": 30, "tipo_dano": "balistico", "recarga": 1.4, "alcance": 1.4, "area": 1.0, "raio": 0.55,
+		"heroi": true, "habilidades": ["terremoto", "bastiao", "chamado_cla"],
+	},
+	# --- Extras das Feras ---------------------------------------------------------
+	"corredor": {
+		"nome": "Corredor das Estepes", "slot": "batedor", "modelo": "fera_corredor", "escala": 0.8,
+		"desc": "O mais rápido de todos, de visão longa. Descobre armadilhas escondidas por perto.",
+		"custo": 50, "tempo": 5.0, "pop": 1, "hp": 70, "armadura": "leve", "vel": 5.0, "visao": 12.0,
+		"dano": 6, "tipo_dano": "corte", "recarga": 0.8, "alcance": 1.0, "revela": true, "raio": 0.32,
+	},
+	"montador_lobo": {
+		"nome": "Montador de Lobo", "slot": "cavalaria", "modelo": "montador_lobo", "escala": 0.8,
+		"desc": "Investida: o primeiro golpe depois de correr dá dano dobrado.",
+		"custo": 150, "tempo": 11.0, "pop": 2, "hp": 270, "armadura": "leve", "vel": 4.4, "visao": 8.5,
+		"dano": 15, "tipo_dano": "corte", "recarga": 1.0, "alcance": 1.2, "investida": true, "raio": 0.5,
+	},
+	"gaviao": {
+		"nome": "Gavião de Guerra", "slot": "voador", "modelo": "gaviao", "escala": 0.8,
+		"desc": "Voa por cima de muros e terreno e mergulha nas garras.",
+		"custo": 140, "tempo": 11.0, "pop": 2, "hp": 140, "armadura": "leve", "vel": 3.6, "visao": 11.0,
+		"dano": 13, "tipo_dano": "corte", "recarga": 1.1, "alcance": 1.3, "voa": true, "raio": 0.5,
+	},
+	"toupeira": {
+		"nome": "Homem-Toupeira", "slot": "sapador", "modelo": "fera_toupeira", "escala": 0.8,
+		"desc": "Cava por baixo da muralha: em 6 s o trecho desaba.",
+		"custo": 100, "tempo": 9.0, "pop": 1, "hp": 150, "armadura": "leve", "vel": 3.0, "visao": 6.0,
+		"dano": 6, "tipo_dano": "cerco", "recarga": 1.0, "alcance": 0.9, "sapa": true, "tempo_sapa": 6.0, "raio": 0.38,
+	},
+	"heroi_fera": {
+		"nome": "O Alfa", "slot": "heroi", "modelo": "alfa", "escala": 1.0,
+		"desc": "Herói (um por vez). Sobe de nível com abates. Salto, Uivo e Matilha.",
+		"custo": 400, "tempo": 25.0, "pop": 3, "hp": 900, "armadura": "leve", "vel": 3.4, "visao": 10.0,
+		"dano": 32, "tipo_dano": "corte", "recarga": 1.0, "alcance": 1.3, "area": 0.8, "raio": 0.55,
+		"heroi": true, "habilidades": ["salto", "uivo", "matilha"],
+	},
+	# Invocado (poder e herói das Feras).
+	"lobo": {
+		"nome": "Lobo", "slot": "invocado", "modelo": "lobo", "escala": 0.75,
+		"custo": 0, "tempo": 0.0, "pop": 0, "hp": 120, "armadura": "leve", "vel": 4.2, "visao": 8.0,
+		"dano": 10, "tipo_dano": "corte", "recarga": 0.9, "alcance": 1.0, "raio": 0.4, "vida_util": 30.0,
+	},
 	# --- Neutros dos acampamentos (não treinam; dão ouro a quem mata) ---------------
 	"bandido": {
 		"nome": "Bandido", "slot": "neutro", "modelo": "explorador_caido", "escala": 0.7,
@@ -665,15 +825,49 @@ const ESTRUTURAS := {
 		"armadura": "estrutura", "modo": "aura", "dano": 5, "tipo_dano": "magico", "dreno": true, "recarga": 1.0,
 		"alcance": 5.5, "requer": "santuario",
 	},
+	"torre_vapor": {
+		"nome": "Canhão Gêmeo", "desc": "Forjados. Dois canos a vapor: tiros pesados que arrebentam blindados.",
+		"categoria": "torre", "faccao": "forjados", "custo": 230, "tempo": 16.0, "tam": Vector2i(2, 2), "hp": 600,
+		"armadura": "estrutura", "dano": 30, "tipo_dano": "balistico", "recarga": 2.4, "alcance": 9.5, "area": 0.8,
+		"projetil": "bala", "rajada": 2, "espalha": 0.6, "requer": "santuario",
+	},
+	"torre_espinhos": {
+		"nome": "Árvore de Espinhos", "desc": "Feras. Dispara leques de espinhos: ótima contra multidões de armadura leve.",
+		"categoria": "torre", "faccao": "feras", "custo": 200, "tempo": 14.0, "tam": Vector2i(2, 2), "hp": 460,
+		"armadura": "estrutura", "dano": 7, "tipo_dano": "perfurante", "recarga": 1.1, "alcance": 8.0,
+		"projetil": "flecha", "rajada": 4, "espalha": 2.2, "requer": "santuario",
+	},
+	# --- Construções gerais novas -----------------------------------------------------
+	"torre_vigia": {
+		"nome": "Torre de Vigia", "desc": "Não ataca. Enxerga muito longe e revela armadilhas escondidas em volta.",
+		"categoria": "torre", "custo": 70, "tempo": 8.0, "tam": Vector2i(1, 1), "hp": 260, "armadura": "estrutura",
+		"modo": "nenhum", "alcance": 15.0, "revela": 8.0, "guarnicao": 1,
+	},
+	"torre_morteiro": {
+		"nome": "Morteiro", "desc": "Alcance enorme e dano em área, mas não acerta quem está perto.",
+		"categoria": "torre", "custo": 240, "tempo": 16.0, "tam": Vector2i(2, 2), "hp": 420, "armadura": "estrutura",
+		"dano": 34, "tipo_dano": "fogo", "recarga": 4.5, "alcance": 14.0, "min_alcance": 4.5, "area": 2.0,
+		"projetil": "bomba", "requer": "oficina",
+	},
+	"estandarte_guerra": {
+		"nome": "Estandarte de Guerra", "desc": "Soldados por perto causam 15% mais dano e atacam 10% mais rápido.",
+		"categoria": "torre", "custo": 160, "tempo": 12.0, "tam": Vector2i(1, 1), "hp": 300, "armadura": "estrutura",
+		"modo": "aura", "inspira": 0.15, "recarga": 1.0, "alcance": 7.0, "requer": "quartel",
+	},
+	"mercado": {
+		"nome": "Mercado", "desc": "Rende 2 de ouro por segundo e as caravanas pagam 25% a mais.",
+		"categoria": "base", "custo": 260, "tempo": 18.0, "tam": Vector2i(3, 3), "hp": 650, "armadura": "estrutura",
+		"renda": 2.0, "requer": "deposito",
+	},
 }
 
 ## Abas da barra lateral. "#unidades" = unidades da facção do jogador;
 ## "#torre" = torre exclusiva da facção.
 const ABAS := [
-	{"nome": "Base", "itens": ["fazenda", "quartel", "deposito", "ferraria", "oficina", "santuario", "casa", "extrator", "cano", "caravana", "doca", "barco"]},
+	{"nome": "Base", "itens": ["fazenda", "quartel", "deposito", "ferraria", "oficina", "santuario", "casa", "mercado", "extrator", "cano", "doca", "caravana", "barco"]},
 	{"nome": "Exército", "itens": ["#unidades"]},
 	{"nome": "Muralhas", "itens": ["palicada", "muralha", "portao", "estacas", "fosso", "ponte_levadica", "fosso_estacas", "mina_terrestre"]},
-	{"nome": "Torres", "itens": ["torre_flechas", "torre_balista", "torre_geada", "torre_chamas", "torre_canhao", "torre_raios", "posto_guarda", "torre_reparo", "#torre"]},
+	{"nome": "Torres", "itens": ["torre_flechas", "torre_balista", "torre_geada", "torre_chamas", "torre_canhao", "torre_raios", "torre_morteiro", "posto_guarda", "torre_reparo", "torre_vigia", "estandarte_guerra", "#torre"]},
 ]
 
 
@@ -777,6 +971,18 @@ const HABILIDADES := {
 		"efeito": {"tipo": "cura", "valor": 70.0, "raio": 8.0}},
 	"afogar": {"nome": "Afogar", "desc": "Água sobe na área: dano contínuo por 5 s.", "recarga": 25.0, "alvo": "ponto", "alcance": 9.0,
 		"efeito": {"tipo": "dot", "dps": 16.0, "tipo_dano": "magico", "raio": 2.5, "duracao": 5.0, "lento": 0.4, "cor": Color("#3fe0b0")}},
+	"terremoto": {"nome": "Terremoto", "desc": "Bate a bigorna no chão: dano em área (forte contra prédios) e atordoa por 1,5 s.", "recarga": 24.0, "alvo": "ponto", "alcance": 7.0,
+		"efeito": {"tipo": "area", "dano": 80.0, "tipo_dano": "cerco", "raio": 3.0, "lento": 0.95, "duracao": 1.5, "cor": Color("#ff9a4a")}},
+	"bastiao": {"nome": "Bastião", "desc": "Aliados por perto levam 40% menos dano por 10 s.", "recarga": 32.0, "alvo": "",
+		"efeito": {"tipo": "buff", "buff": "protecao", "valor": 0.4, "raio": 8.0, "duracao": 10.0}},
+	"chamado_cla": {"nome": "Chamado do Clã", "desc": "Três machadeiros saem do túnel para lutar por 30 s.", "recarga": 40.0, "alvo": "",
+		"efeito": {"tipo": "invocar", "unidade": "machadeiro", "n": 3, "vida_util": 30.0}},
+	"salto": {"nome": "Salto", "desc": "Pula até 8 células e esmaga quem estiver no caminho.", "recarga": 14.0, "alvo": "ponto", "alcance": 8.0,
+		"efeito": {"tipo": "investida", "dano": 50.0, "tipo_dano": "corte", "lento": 0.6, "duracao": 1.5}},
+	"uivo": {"nome": "Uivo", "desc": "Aliados por perto atacam 40% mais rápido e causam 20% mais dano por 10 s.", "recarga": 32.0, "alvo": "",
+		"efeito": {"tipo": "buff", "buff": "pressa", "valor": 0.4, "furia": 0.2, "raio": 8.0, "duracao": 10.0}},
+	"matilha": {"nome": "Matilha", "desc": "Quatro lobos chegam correndo para lutar por 30 s.", "recarga": 38.0, "alvo": "",
+		"efeito": {"tipo": "invocar", "unidade": "lobo", "n": 4, "vida_util": 30.0}},
 }
 
 ## Poder global de cada facção (T): recarga longa, mira em qualquer ponto visível.
@@ -791,6 +997,10 @@ const PODERES := {
 		"efeito": {"tipo": "chuva", "dano": 70.0, "tipo_dano": "cerco", "raio": 5.0, "n": 10, "duracao": 4.0, "cor": Color("#c070ff")}},
 	"afogados": {"nome": "Maré Alta", "desc": "A água sobe: inimigos quase param por 6 s e os aliados na área se curam.", "recarga": 150.0,
 		"efeito": {"tipo": "area", "dano": 40.0, "tipo_dano": "magico", "raio": 6.0, "lento": 0.85, "duracao": 6.0, "cura": 60.0, "cor": Color("#3fe0b0")}},
+	"forjados": {"nome": "Terremoto", "desc": "A terra treme na área por 3 s: dano pesado em prédios e inimigos quase parados.", "recarga": 150.0,
+		"efeito": {"tipo": "chuva", "dano": 55.0, "tipo_dano": "cerco", "raio": 5.5, "n": 9, "duracao": 3.0, "lento": 0.8, "cor": Color("#ff9a4a")}},
+	"feras": {"nome": "Debandada", "desc": "Oito lobos aparecem no ponto e caçam por 30 s.", "recarga": 150.0,
+		"efeito": {"tipo": "invocar", "unidade": "lobo", "n": 8, "vida_util": 30.0}},
 }
 
 ## Veteranos: abates para cada estrela (heróis vão até 5).

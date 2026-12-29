@@ -36,9 +36,10 @@ func configurar(p: Partida, jog: Jogador) -> void:
 	_tamanho_onda = [14, 10, 8][clampi(j.dificuldade, 0, 2)]
 	_t_onda = [260.0, 200.0, 160.0][clampi(j.dificuldade, 0, 2)]
 	_ordem_construcao = ["fazenda", "quartel", "fazenda", "torre_flechas", "casa", "quartel", "fazenda", "ferraria",
-		"torre_flechas", "deposito", "fazenda", "casa", "santuario", "torre_geada", "oficina", "fazenda", "quartel",
-		"torre_balista", "fazenda", Dados.FACCOES[j.faccao]["torre"], "torre_canhao", "fazenda", "posto_guarda",
-		"torre_reparo", "fazenda", "quartel", "fazenda", "torre_raios", "fazenda"]
+		"torre_flechas", "deposito", "torre_vigia", "fazenda", "casa", "santuario", "torre_geada", "oficina", "fazenda",
+		"quartel", "estandarte_guerra", "torre_balista", "mercado", "fazenda", Dados.FACCOES[j.faccao]["torre"],
+		"torre_canhao", "fazenda", "posto_guarda", "torre_morteiro", "torre_reparo", "fazenda", "quartel", "fazenda",
+		"torre_raios", "estandarte_guerra", "fazenda"]
 	if j.dificuldade == 2:
 		j.ouro += 150
 
