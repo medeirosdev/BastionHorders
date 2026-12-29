@@ -16,6 +16,8 @@ var dificuldade := 1  # IA: 0 fácil, 1 normal, 2 difícil
 
 var ouro := Dados.OURO_INICIAL
 var ouro_coletado := 0
+var elixir := float(Dados.ELIXIR_INICIAL)
+var nivel_tropa: Dictionary = {}  # tipo -> estrelas de elixir (0–3)
 var pop := 0        # usada (inclui a fila de treino)
 var pop_max := 0
 var estruturas: Array = []
@@ -136,6 +138,15 @@ func fator_treino() -> float:
 
 func fator_construcao() -> float:
 	return 0.8 if faccao == "humanos" else 1.0
+
+
+func nivel_elixir(tipo: String) -> int:
+	return int(nivel_tropa.get(tipo, 0))
+
+
+## Fator de vida/dano das estrelas de elixir deste tipo.
+func fator_elixir(tipo: String) -> float:
+	return 1.0 + Dados.ELIXIR_BONUS * nivel_elixir(tipo)
 
 
 func fortaleza() -> Estrutura:

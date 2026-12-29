@@ -7,6 +7,12 @@ extends RefCounted
 
 const POP_MAXIMA := 100
 const OURO_INICIAL := 500
+const REEMBOLSO_DEMOLIR := 0.2  # demolir devolve 20% do custo
+const FATOR_OURO_MINAS := 2
+## Mina infinita ao lado de cada base inicial: nunca acaba e rende sozinha
+## este tanto de ouro por minuto para quem tem Fortaleza/Depósito colado nela.
+const RENDA_MINA_INFINITA := 200.0
+const RAIO_MINA_INFINITA := 12.0  # minas do mapa nascem com o dobro do ouro base
 const RAIO_CONSTRUCAO := 9  # células a partir de qualquer prédio seu (muros não contam)
 const BONUS_ALCANCE_GUARNICAO := 2.0
 
@@ -22,7 +28,26 @@ const DANO_X_ARMADURA := {
 	"cerco": {"leve": 0.6, "pesada": 0.8, "estrutura": 2.5, "muro": 3.0},
 	"magico": {"leve": 1.25, "pesada": 1.25, "estrutura": 0.5, "muro": 0.4},
 	"fogo": {"leve": 1.3, "pesada": 0.9, "estrutura": 0.8, "muro": 0.6},
+	"explosao": {"leve": 1.0, "pesada": 1.0, "estrutura": 1.0, "muro": 0.8},
 }
+
+# -----------------------------------------------------------------------------
+# ELIXIR
+# -----------------------------------------------------------------------------
+## Segundo recurso: sugado do chão pela Bomba de Elixir e gasto para melhorar
+## um tipo de tropa em até 3 estrelas (vale para quem já existe e para quem vier).
+const ELIXIR_INICIAL := 0
+const ELIXIR_MAX_NIVEL := 3
+const ELIXIR_BONUS := 0.15  # +15% de vida e de dano por estrela
+const ELIXIR_FATOR_CUSTO := [1.0, 1.9, 3.2]
+
+
+## Elixir para levar o tipo de tropa do nível atual ao próximo.
+static func custo_elixir(tipo: String, nivel_atual: int) -> int:
+	if nivel_atual >= ELIXIR_MAX_NIVEL:
+		return 0
+	var base := 30.0 + float(UNIDADES[tipo].get("custo", 60)) * 0.45
+	return int(roundf(base * float(ELIXIR_FATOR_CUSTO[nivel_atual]) / 5.0) * 5.0)
 
 # -----------------------------------------------------------------------------
 # FACÇÕES
@@ -125,8 +150,21 @@ const FACCOES := {
 			"ferraria": "Forja de Ossos", "oficina": "Curral de Guerra", "santuario": "Círculo de Pedras",
 		},
 	},
+	"specops": {
+		"nome": "Spec Ops", "cor_ui": Color("#a8b46a"),
+		"desc": "Soldados de uma guerra moderna: fuzis, tanques clássicos e lança-mísseis. Atiram de longe e chegam rápido.",
+		"bonus": "Quem atira tem +15% de alcance · jipes de suprimento 15% mais rápidos",
+		"unidades": ["jipe_suprimento", "fuzileiro", "atirador", "tanque", "medico", "lanca_misseis"],
+		"extras": ["moto_batedor", "meia_lagarta", "helicoptero", "engenheiro", "comandante"],
+		"torre": "ninho_metralhadora",
+		"predios": {
+			"fortaleza": "Quartel-General", "fazenda": "Alojamento", "quartel": "Caserna", "deposito": "Depósito de Munição",
+			"ferraria": "Fábrica de Blindados", "oficina": "Hangar de Mísseis", "santuario": "Hospital de Campanha",
+			"casa": "Casa da Vila", "mercado": "Posto de Troca", "doca": "Cais Militar",
+		},
+	},
 }
-const ORDEM_FACCOES := ["humanos", "goblins", "magicos", "corrompidos", "afogados", "forjados", "feras"]
+const ORDEM_FACCOES := ["humanos", "goblins", "magicos", "corrompidos", "afogados", "forjados", "feras", "specops"]
 
 # -----------------------------------------------------------------------------
 # UNIDADES
@@ -538,6 +576,74 @@ const UNIDADES := {
 		"custo": 230, "tempo": 15.0, "pop": 3, "hp": 650, "armadura": "pesada", "vel": 2.4, "visao": 7.0,
 		"dano": 46, "tipo_dano": "cerco", "recarga": 2.6, "alcance": 1.4, "raio": 0.75,
 	},
+	# --- Spec Ops ------------------------------------------------------------------
+	"jipe_suprimento": {
+		"nome": "Jipe de Suprimento", "slot": "coletor", "modelo": "jipe", "escala": 0.8,
+		"custo": 75, "tempo": 7.5, "pop": 1, "hp": 150, "armadura": "pesada", "vel": 3.6, "visao": 7.0,
+		"carga": 12, "tempo_coleta": 2.4, "raio": 0.5,
+	},
+	"fuzileiro": {
+		"nome": "Fuzileiro", "slot": "basico", "modelo": "fuzileiro", "escala": 0.8,
+		"desc": "Infantaria com fuzil: atira de perto em vez de lutar no braço.",
+		"custo": 65, "tempo": 6.0, "pop": 1, "hp": 110, "armadura": "leve", "vel": 3.0, "visao": 8.0,
+		"dano": 9, "tipo_dano": "perfurante", "recarga": 0.95, "alcance": 4.0, "projetil": "tiro", "raio": 0.35,
+	},
+	"atirador": {
+		"nome": "Atirador de Elite", "slot": "distancia", "modelo": "atirador", "escala": 0.8,
+		"desc": "Fuzil de mira: tiro lento, forte e de muito longe.",
+		"custo": 90, "tempo": 7.5, "pop": 1, "hp": 75, "armadura": "leve", "vel": 2.9, "visao": 11.0,
+		"dano": 24, "tipo_dano": "perfurante", "recarga": 2.6, "alcance": 8.5, "projetil": "tiro", "som": "tiro_mira", "raio": 0.35,
+	},
+	"tanque": {
+		"nome": "Tanque", "slot": "pesado", "modelo": "tanque", "escala": 0.85,
+		"desc": "Blindado clássico de esteiras: canhão com explosão pequena, aguenta muito.",
+		"custo": 240, "tempo": 15.0, "pop": 3, "hp": 680, "armadura": "pesada", "vel": 2.4, "visao": 9.0,
+		"dano": 32, "tipo_dano": "balistico", "recarga": 2.4, "alcance": 6.0, "area": 0.9, "projetil": "obus", "raio": 0.8,
+	},
+	"medico": {
+		"nome": "Médico de Campanha", "slot": "especial", "modelo": "medico", "escala": 0.8,
+		"custo": 130, "tempo": 10.0, "pop": 2, "hp": 110, "armadura": "leve", "vel": 3.1, "visao": 8.0,
+		"dano": 6, "tipo_dano": "perfurante", "recarga": 1.2, "alcance": 4.0, "projetil": "tiro",
+		"cura": 10.0, "raio_cura": 5.0, "raio": 0.35,
+	},
+	"lanca_misseis": {
+		"nome": "Lança-Mísseis", "slot": "cerco", "modelo": "lanca_misseis", "escala": 0.8,
+		"desc": "Caminhão com rampa de mísseis: arrasa prédios de muito longe, mas não acerta quem está colado.",
+		"custo": 250, "tempo": 16.0, "pop": 3, "hp": 280, "armadura": "pesada", "vel": 2.3, "visao": 10.0,
+		"dano": 58, "tipo_dano": "cerco", "recarga": 5.0, "alcance": 11.5, "min_alcance": 3.5, "area": 1.6,
+		"projetil": "missil", "raio": 0.75,
+	},
+	"moto_batedor": {
+		"nome": "Batedor de Moto", "slot": "batedor", "modelo": "moto", "escala": 0.8,
+		"desc": "Moto com sidecar: muito rápida, de visão longa. Descobre armadilhas escondidas por perto.",
+		"custo": 60, "tempo": 5.0, "pop": 1, "hp": 90, "armadura": "leve", "vel": 5.0, "visao": 12.0,
+		"dano": 5, "tipo_dano": "perfurante", "recarga": 0.8, "alcance": 3.5, "projetil": "tiro", "revela": true, "raio": 0.45,
+	},
+	"meia_lagarta": {
+		"nome": "Meia-Lagarta", "slot": "cavalaria", "modelo": "meia_lagarta", "escala": 0.8,
+		"desc": "Blindado rápido com metralhadora: rajadas que varrem infantaria leve.",
+		"custo": 180, "tempo": 12.0, "pop": 2, "hp": 360, "armadura": "pesada", "vel": 3.7, "visao": 8.0,
+		"dano": 6, "tipo_dano": "perfurante", "recarga": 0.4, "alcance": 5.0, "projetil": "tiro", "som": "metralhadora", "raio": 0.65,
+	},
+	"helicoptero": {
+		"nome": "Helicóptero", "slot": "voador", "modelo": "helicoptero", "escala": 0.8,
+		"desc": "Voa por cima de muros e terreno disparando foguetes.",
+		"custo": 200, "tempo": 14.0, "pop": 2, "hp": 220, "armadura": "pesada", "vel": 3.5, "visao": 11.0,
+		"dano": 22, "tipo_dano": "balistico", "recarga": 2.2, "alcance": 5.5, "area": 1.0, "projetil": "missil", "voa": true, "raio": 0.6,
+	},
+	"engenheiro": {
+		"nome": "Engenheiro de Demolição", "slot": "sapador", "modelo": "engenheiro", "escala": 0.8,
+		"desc": "Cola uma carga na muralha: em 4 s o trecho vai pelos ares.",
+		"custo": 110, "tempo": 10.0, "pop": 1, "hp": 120, "armadura": "leve", "vel": 3.2, "visao": 7.0,
+		"dano": 6, "tipo_dano": "cerco", "recarga": 1.0, "alcance": 0.9, "sapa": true, "tempo_sapa": 4.0, "raio": 0.36,
+	},
+	"comandante": {
+		"nome": "Comandante", "slot": "heroi", "modelo": "comandante", "escala": 0.85,
+		"desc": "Herói (um por vez). Sobe de nível com abates. Granada, Ordem de Avanço e Apoio de Artilharia.",
+		"custo": 400, "tempo": 25.0, "pop": 3, "hp": 820, "armadura": "pesada", "vel": 3.1, "visao": 11.0,
+		"dano": 20, "tipo_dano": "perfurante", "recarga": 0.9, "alcance": 5.0, "projetil": "tiro", "raio": 0.45,
+		"heroi": true, "habilidades": ["granada", "ordem_avanco", "artilharia"],
+	},
 	# --- Extras dos Forjados ------------------------------------------------------
 	"batedor_tunel": {
 		"nome": "Batedor do Túnel", "slot": "batedor", "modelo": "anao_batedor", "escala": 0.85,
@@ -665,9 +771,9 @@ const UNIDADES := {
 ## Modos de torre ("modo"): projetil (padrão), cadeia, chamas, feixe, aura, nenhum.
 const ESTRUTURAS := {
 	"fortaleza": {
-		"nome": "Fortaleza", "desc": "Centro da base. Treina coletores e recebe ouro.",
+		"nome": "Fortaleza", "desc": "Centro da base. Treina coletores e recebe ouro. Dá para erguer outras para expandir (alcance de construção dobrado).",
 		"categoria": "base", "custo": 600, "tempo": 60.0, "tam": Vector2i(4, 4), "hp": 3000, "armadura": "estrutura",
-		"pop_extra": 10, "deposito": true, "construivel": false, "guarnicao": 4,
+		"pop_extra": 10, "deposito": true, "guarnicao": 4, "requer": "quartel", "alcance_extra": true,
 		"dano": 8, "tipo_dano": "perfurante", "recarga": 1.2, "alcance": 7.0, "projetil": "flecha",
 	},
 	"fazenda": {
@@ -713,6 +819,11 @@ const ESTRUTURAS := {
 		"nome": "Santuário", "desc": "Treina a unidade especial. Libera Raios e a torre da facção.",
 		"categoria": "base", "custo": 250, "tempo": 20.0, "tam": Vector2i(2, 2), "hp": 550, "armadura": "estrutura",
 		"requer": "ferraria",
+	},
+	"bomba_elixir": {
+		"nome": "Bomba de Elixir", "desc": "Suga elixir do chão em qualquer lugar do mapa, sem precisar de base perto. O elixir melhora tropas (cards embaixo). Instável: destruída, explode e fere tudo em volta.",
+		"categoria": "base", "custo": 175, "tempo": 16.0, "tam": Vector2i(2, 2), "hp": 380, "armadura": "estrutura",
+		"elixir": 0.8, "requer": "quartel", "qualquer_lugar": true, "explode": {"raio": 4.2, "dano": 320.0},
 	},
 	# --- Barreiras --------------------------------------------------------------
 	"palicada": {
@@ -850,6 +961,12 @@ const ESTRUTURAS := {
 		"armadura": "estrutura", "dano": 30, "tipo_dano": "balistico", "recarga": 2.4, "alcance": 9.5, "area": 0.8,
 		"projetil": "bala", "rajada": 2, "espalha": 0.6, "requer": "santuario",
 	},
+	"ninho_metralhadora": {
+		"nome": "Ninho de Metralhadora", "desc": "Spec Ops. Bunker de sacos de areia com metralhadora: chuva de tiros em infantaria.",
+		"categoria": "torre", "faccao": "specops", "custo": 220, "tempo": 15.0, "tam": Vector2i(2, 2), "hp": 580,
+		"armadura": "estrutura", "dano": 6, "tipo_dano": "perfurante", "recarga": 0.6, "alcance": 8.0,
+		"projetil": "tiro", "rajada": 3, "espalha": 0.0, "som": "metralhadora", "requer": "santuario",
+	},
 	"torre_espinhos": {
 		"nome": "Árvore de Espinhos", "desc": "Feras. Dispara leques de espinhos: ótima contra multidões de armadura leve.",
 		"categoria": "torre", "faccao": "feras", "custo": 200, "tempo": 14.0, "tam": Vector2i(2, 2), "hp": 460,
@@ -883,8 +1000,8 @@ const ESTRUTURAS := {
 ## Abas da barra lateral. "#unidades" = unidades da facção do jogador;
 ## "#torre" = torre exclusiva da facção.
 const ABAS := [
-	{"nome": "Base", "itens": ["fazenda", "quartel", "deposito", "ferraria", "oficina", "santuario", "casa", "mercado", "extrator", "cano", "doca", "caravana", "barco"]},
-	{"nome": "Exército", "itens": ["#unidades"]},
+	{"nome": "Base", "itens": ["fortaleza", "fazenda", "quartel", "deposito", "ferraria", "oficina", "santuario", "casa", "mercado", "extrator", "cano", "doca", "caravana", "barco"]},
+	{"nome": "Exército", "itens": ["#unidades", "bomba_elixir"]},
 	{"nome": "Muralhas", "itens": ["palicada", "muralha", "portao", "estacas", "fosso", "ponte_levadica", "fosso_estacas", "mina_terrestre"]},
 	{"nome": "Torres", "itens": ["torre_flechas", "torre_balista", "torre_geada", "torre_chamas", "torre_canhao", "torre_raios", "torre_morteiro", "posto_guarda", "torre_reparo", "torre_vigia", "estandarte_guerra", "#torre"]},
 ]
@@ -978,6 +1095,12 @@ const HABILIDADES := {
 		"efeito": {"tipo": "teleporte"}},
 	"prisao_gelo": {"nome": "Prisão de Gelo", "desc": "Congela os inimigos no ponto por 3 s.", "recarga": 18.0, "alvo": "ponto", "alcance": 8.0,
 		"efeito": {"tipo": "area", "dano": 40.0, "tipo_dano": "magico", "raio": 1.8, "lento": 1.0, "duracao": 3.0, "cor": Color("#8fe3ff")}},
+	"granada": {"nome": "Granada", "desc": "Arremessa uma granada: explode depois de um instante.", "recarga": 16.0, "alvo": "ponto", "alcance": 8.0,
+		"efeito": {"tipo": "area", "dano": 95.0, "tipo_dano": "cerco", "raio": 2.2, "atraso": 0.8, "cor": Color("#ffb02e")}},
+	"ordem_avanco": {"nome": "Ordem de Avanço", "desc": "Aliados por perto atacam 50% mais rápido por 10 s.", "recarga": 30.0, "alvo": "",
+		"efeito": {"tipo": "buff", "buff": "pressa", "valor": 0.5, "raio": 8.0, "duracao": 10.0}},
+	"artilharia": {"nome": "Apoio de Artilharia", "desc": "Seis obuses caem no ponto em 2,5 s.", "recarga": 40.0, "alvo": "ponto", "alcance": 12.0,
+		"efeito": {"tipo": "chuva", "dano": 48.0, "tipo_dano": "cerco", "raio": 3.5, "n": 6, "duracao": 2.5, "cor": Color("#ffb02e")}},
 	"dreno": {"nome": "Dreno", "desc": "Suga 25 de vida de cada inimigo em volta e se cura.", "recarga": 20.0, "alvo": "",
 		"efeito": {"tipo": "dreno", "dano": 25.0, "raio": 5.0}},
 	"levantar": {"nome": "Levantar Mortos", "desc": "Quatro Ecos saem do chão para lutar por 30 s.", "recarga": 40.0, "alvo": "",
@@ -1018,6 +1141,8 @@ const PODERES := {
 		"efeito": {"tipo": "area", "dano": 40.0, "tipo_dano": "magico", "raio": 6.0, "lento": 0.85, "duracao": 6.0, "cura": 60.0, "cor": Color("#3fe0b0")}},
 	"forjados": {"nome": "Terremoto", "desc": "A terra treme na área por 3 s: dano pesado em prédios e inimigos quase parados.", "recarga": 150.0,
 		"efeito": {"tipo": "chuva", "dano": 55.0, "tipo_dano": "cerco", "raio": 5.5, "n": 9, "duracao": 3.0, "lento": 0.8, "cor": Color("#ff9a4a")}},
+	"specops": {"nome": "Ataque Aéreo", "desc": "Aviões passam e soltam dez bombas na área em 3 s.", "recarga": 150.0,
+		"efeito": {"tipo": "chuva", "dano": 62.0, "tipo_dano": "cerco", "raio": 5.0, "n": 10, "duracao": 3.0, "cor": Color("#ffb02e")}},
 	"feras": {"nome": "Debandada", "desc": "Oito lobos aparecem no ponto e caçam por 30 s.", "recarga": 150.0,
 		"efeito": {"tipo": "invocar", "unidade": "lobo", "n": 8, "vida_util": 30.0}},
 }

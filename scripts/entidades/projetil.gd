@@ -3,13 +3,14 @@ extends Node3D
 ## Flechas, pedras, orbes e afins. Os que voam em arco miram o chão onde o
 ## alvo estava (dá para desviar); os retos perseguem o alvo.
 
-const ARCO := ["pedra", "bala", "bomba", "acido", "pedrinha"]
+const ARCO := ["pedra", "bala", "bomba", "acido", "pedrinha", "missil"]
 const MAGICOS := {
 	"orbe": Color("#ffe9a0"), "gelo": Color("#8fe3ff"), "fogo": Color("#ff8a2a"),
 	"meteoro": Color("#c08cff"), "acido": Color("#9aff6a"),
 }
 const VELOCIDADE := {"flecha": 18.0, "virote": 22.0, "pedrinha": 14.0, "pedra": 9.0, "bala": 11.0,
-	"bomba": 9.0, "acido": 9.0, "orbe": 11.0, "gelo": 12.0, "fogo": 11.0, "meteoro": 12.0}
+	"bomba": 9.0, "acido": 9.0, "orbe": 11.0, "gelo": 12.0, "fogo": 11.0, "meteoro": 12.0,
+	"tiro": 48.0, "obus": 26.0, "missil": 11.0}
 
 var partida: Partida
 var atacante: Entidade
@@ -62,12 +63,22 @@ static func disparar_de(p: Partida, a: Entidade, origem: Vector3, al: Entidade, 
 	pr._para = destino
 	var dist := origem.distance_to(destino)
 	pr._duracao = maxf(0.12, dist / VELOCIDADE.get(t, 12.0))
-	pr._altura_arco = dist * (0.35 if t in ARCO else 0.08)
+	pr._altura_arco = dist * (0.35 if t in ARCO else (0.0 if t in ["tiro", "obus"] else 0.08))
+	if t == "missil":
+		pr._altura_arco = dist * 0.22 + 1.2
 	p.mundo.add_child(pr)
 	p.projeteis.append(pr)
 	pr.global_position = origem
 	pr._montar()
 	match t:
+		"tiro":
+			p.tocar_som(String(info.get("som", "tiro_fuzil")), origem, -9.0)
+			Efeitos.clarao_tiro(p, origem, destino)
+		"obus":
+			p.tocar_som("canhao_tanque", origem, -3.0)
+			Efeitos.clarao_tiro(p, origem, destino, 2.2)
+		"missil":
+			p.tocar_som("missil", origem, -5.0)
 		"flecha", "virote", "pedrinha":
 			p.tocar_som("arco_soltar", origem, -12.0)
 		"pedra", "bala", "bomba", "acido":
@@ -101,6 +112,9 @@ func _montar() -> void:
 		add_child(mi)
 		if tipo == "bomba" or tipo == "acido":
 			add_child(Efeitos.rastro(Color("#ffb02e") if tipo == "bomba" else Color("#9aff6a")))
+		elif tipo == "missil":
+			add_child(Efeitos.rastro(Color("#c8c4bc")))
+			add_child(Efeitos.rastro(Color("#ffb02e")))
 
 
 func passo(delta: float) -> void:
@@ -128,14 +142,14 @@ func _impacto() -> void:
 		partida.causar_dano_area(a, time, dano, tipo_dano, area if area > 0.0 else 0.6, global_position, extra)
 		var cor := Color("#d8c8a0")
 		match tipo:
-			"bala", "bomba": cor = Color("#ffb02e")
+			"bala", "bomba", "obus", "missil": cor = Color("#ffb02e")
 			"acido": cor = Color("#9aff6a")
 			"gelo": cor = Color("#8fe3ff")
 			"fogo": cor = Color("#ff7a1a")
 			"orbe": cor = Color("#ffe9a0")
 			"meteoro": cor = Color("#c08cff")
 		Efeitos.explosao(partida, global_position, maxf(0.6, area), cor)
-		partida.tocar_som("impacto_pesado" if tipo in ["pedra", "bala", "bomba"] else "projetil_impacto", global_position, -8.0)
+		partida.tocar_som("impacto_pesado" if tipo in ["pedra", "bala", "bomba", "obus", "missil"] else "projetil_impacto", global_position, -8.0)
 	elif alvo != null and is_instance_valid(alvo) and alvo.vivo:
 		partida.causar_dano(a, alvo, dano, tipo_dano, 0.0, alvo.global_position, extra)
 		if tipo in ["flecha", "virote", "pedrinha"]:

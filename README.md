@@ -2,12 +2,12 @@
 
 # ⚔️ BASTION HORDERS
 
-**RTS de hordas em voxel: muralhas, torres, sete facções e batalhas em tela dividida ou online.**
+**RTS de hordas em voxel: muralhas, torres, oito facções e batalhas em tela dividida ou online.**
 
 ![Godot 4.8](https://img.shields.io/badge/Godot-4.8-478cbf?logo=godotengine&logoColor=white)
 ![GDScript](https://img.shields.io/badge/GDScript-100%25-355570)
 ![Modos](https://img.shields.io/badge/1v1%20·%202v2%20·%20sobreviv%C3%AAncia%20·%20online-local%20e%20rede-e9c27a)
-![Facções](https://img.shields.io/badge/fac%C3%A7%C3%B5es-7-b06aff)
+![Facções](https://img.shields.io/badge/fac%C3%A7%C3%B5es-8-b06aff)
 
 <img src="docs/screenshots/menu.jpg" width="900" alt="Menu do Bastion Horders">
 
@@ -94,6 +94,7 @@ poder global capaz de virar a luta.
 | 🌊 | **Afogados** | O que o pântano engoliu | Curam-se fora de combate · todo ataque deixa o inimigo lento |
 | 🔨 | **Forjados** | O clã da bigorna | +20% de vida e 10% mais lentos · coletores carregam 25% a mais |
 | 🐺 | **Feras** | A tribo das presas | 15% mais rápidos · cada abate cura 20% da vida de quem matou |
+| 🎖️ | **Spec Ops** | Guerra moderna: fuzis, tanques e mísseis | Quem atira tem +15% de alcance · jipes de suprimento 15% mais rápidos |
 
 <table>
 <tr>
@@ -103,6 +104,18 @@ poder global capaz de virar a luta.
 <tr>
 <td align="center"><sub>Forjados: minerador, machadeiro, besteiro, quebra-escudos, runista e canhão a vapor</sub></td>
 <td align="center"><sub>Feras: catador, presa, lançador, brutamontes, xamã dos ossos e rinoceronte-aríete</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/specops.jpg" alt="Spec Ops"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub>Spec Ops: jipe de suprimento, fuzileiro, atirador de elite, tanque, médico e lança-mísseis</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/elixir_cards.jpg" alt="Elixir e cards de tropas"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub>Bombas de Elixir, tropas com estrelas de elixir e os cards de tropas embaixo</sub></td>
 </tr>
 </table>
 
@@ -119,6 +132,14 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 | Afogados | Poço de Lodo (atola o inimigo) | Maré Alta |
 | Forjados | Canhão Gêmeo (tiros pesados que furam armadura) | Terremoto |
 | Feras | Árvore de Espinhos (leques de espinhos) | Debandada (oito lobos) |
+| Spec Ops | Ninho de Metralhadora (rajadas em infantaria) | Ataque Aéreo (dez bombas) |
+
+**Spec Ops** tem jipe de suprimento, fuzileiro, atirador de elite, tanque de esteira,
+médico de campanha, caminhão lança-mísseis, batedor de moto com sidecar, meia-lagarta com
+metralhadora, helicóptero de foguetes, engenheiro de demolição e o Comandante (granada,
+ordem de avanço e apoio de artilharia). A base é militar: Quartel-General de concreto com
+radar, casernas de chapa curva, barracas, depósito de munição, fábrica de blindados,
+hangar de mísseis e hospital de campanha.
 
 ## O que tem dentro
 
@@ -135,16 +156,25 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
 - Só muros, portões e torres seguram as tropas. Casas, quartéis, a Fortaleza e os outros prédios comuns deixam passar, então ninguém fica preso dentro da própria base.
 
 **Economia**
-- Minas que se esgotam, com aviso quando estão acabando.
+- Minas com o dobro de ouro, que se esgotam, com aviso quando estão acabando.
+- **Mina Infinita** ao lado de cada base inicial: nunca acaba e rende sozinha 200 de ouro por minuto para quem tem Fortaleza ou Depósito colado nela. Assim a partida nunca trava por falta de ouro.
+- **Várias fortalezas**: dá para erguer outras (aba Base) para expandir perto de minas longe. O alcance de construção dela é dobrado.
+- **Demolir qualquer construção** (prédio, cano, torre, muro, fortaleza extra) pelo botão Demolir ou `Delete`: devolve 20% do custo (obra não terminada devolve 90%). Só a última fortaleza não pode ser derrubada.
+- **Elixir**, o segundo recurso, rosa:
+  - a **Bomba de Elixir** (aba Exército) suga elixir do chão e pode ser construída **em qualquer lugar do mapa**, sem precisar de base perto;
+  - o elixir compra **estrelas** para um tipo de tropa (1, 2 e 3 estrelas, +15% de vida e de dano cada), que valem para quem já existe e para quem for treinado depois;
+  - a bomba é instável: destruída, **explode** e fere tudo em volta (amigo, inimigo e prédios, e as bombas vizinhas explodem em cadeia). Demolida pelo dono, é desmontada sem explodir.
 - Casas de moradores que tomam café, leem, conversam, brincam, têm filhos e pagam imposto.
-- Extrator de ouro ligado ao depósito por **canos**. Eles fazem curvas, sobem e descem morros e passam **por cima das montanhas**. Cano colado em cano avança em cadeia, sem limite de distância da base, até chegar na mina. O inimigo pode cortar os canos.
+- Extrator de ouro ligado ao depósito por **canos**. Eles fazem curvas, sobem e descem morros e passam **por cima das montanhas**. Cano colado em cano avança em cadeia, sem limite de distância da base, até chegar na mina. O cano tem prioridade: cruza rios, derruba as árvores e desmonta as suas barreiras que estiverem no caminho. O inimigo pode cortar os canos.
 - Caravanas que rendem mais quanto mais longe viajam e que podem ser saqueadas.
 - **Mercado**: rende ouro sozinho e faz as caravanas pagarem 25% a mais.
+- Visual em voxel com **contorno escuro nas silhuetas** e fio nas quinas dos blocos, para cada unidade e prédio se destacar do chão e dos vizinhos.
 - Ouro coletado, recompensas e subidas de nível aparecem flutuando sobre as unidades, e a câmera treme com explosões e prédios caindo.
 - Barra de cima com a renda por minuto, o tamanho do exército e um aviso piscando quando há coletores parados.
 - Relíquias no mapa (ouro, visão, velocidade), capturadas por quem ficar perto delas.
 
 **Exército**
+- **Cards das tropas** embaixo da tela: um card por tipo treinado, com retrato, quantidade e vida média. Clique para selecionar aquele tipo (Shift soma, clique duplo leva a câmera até eles) e depois clique com o botão direito no mapa para mandá-los. O botão rosa do card compra a próxima estrela de elixir.
 - Heróis com 3 habilidades (`U` `I` `O`) que ficam mais fortes a cada nível.
 - Veteranos ganham estrelas por abates (+10% de vida e de dano por estrela).
 - Formações (`K`): **linha** (+dano), **cunha** (+velocidade) e **quadrado** (aguenta mais dano).
@@ -184,11 +214,13 @@ batedor, cavalaria, voadora, sapador e **herói**. Também tem uma torre exclusi
   - na base: machado na madeira, árvore tombando, marteladas na obra e sino de obra pronta;
   - no exército: corneta de tropa pronta, trompa de guerra quando a base é atacada, choque de espadas e gritos de morte que mudam com a facção;
   - no mundo: berro de cervo, ronco de javali, uivo de lobo, ronco e erupção do vulcão, lava borbulhando;
+  - na guerra: fuzil, tiro de mira, metralhadora, canhão de tanque e míssil;
+  - no elixir: borbulhar da melhoria e a explosão da bomba;
   - no fim: fanfarra de vitória e lamento de derrota.
 
 **Progressão**
 - **Tela pós-partida** com placar, gráficos de exército e de ouro ao longo do tempo, a unidade mais letal de cada um e o herói da partida.
-- **22 conquistas**, como vencer com cada facção, vencer em menos de 12 minutos, desembarcar de barco, andar sobre o rio congelado e derrotar um chefe da horda.
+- **25 conquistas**, como vencer com cada facção, vencer em menos de 12 minutos, desembarcar de barco, andar sobre o rio congelado e derrotar um chefe da horda.
 - **Perfil**: nome, cor e estandarte (fundo e emblema). O estandarte aparece na barra de cima, na sua Fortaleza e no placar, e vai junto para a partida online.
 
 ## Modos de jogo
@@ -215,11 +247,14 @@ porta **7777 (UDP)** no roteador, ou os dois podem usar uma VPN de jogos (Radmin
 | Teclado e mouse | Ação |
 |---|---|
 | `W` `A` `S` `D` / setas, botão do meio arrastando | Mover a câmera |
-| Roda do mouse · `Ctrl` + botão do meio | Zoom · girar a câmera |
+| Roda do mouse | Zoom |
+| `PgUp` / `PgDn`, `Ctrl` + roda ou os botões no canto do minimapa | Girar a câmera 45° (clique na bússola ou `Home` volta ao norte) |
+| `Ctrl` + botão do meio · `Ctrl` + `WASD` | Girar e inclinar livremente |
 | Clique / arrastar | Selecionar (clique duplo seleciona todos do mesmo tipo na tela) |
 | Botão direito | Mover, atacar, coletar, entrar na torre, embarcar no barco, desembarcar na margem, derrubar árvore |
 | `R` + clique | Atacar-mover (e atacar pontes) |
-| `F` · `G` · `Delete` | Parar · esvaziar guarnição ou desembarcar · demolir |
+| `F` · `G` · `Delete` | Parar · esvaziar guarnição ou desembarcar · demolir (devolve 20%) |
+| Cards embaixo | Selecionar um tipo de tropa · botão rosa: estrela de elixir |
 | `Z` `X` `C` `V` `B` `N` `M` `,` `.` | Itens da aba atual (`Tab` / `F1`–`F4` trocam a aba) |
 | `U` `I` `O` | Ações da seleção: habilidades do herói, evoluir muro, ramos de torre… |
 | `T` · `K` | Poder da facção · trocar formação |

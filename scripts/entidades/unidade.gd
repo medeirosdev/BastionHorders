@@ -119,6 +119,16 @@ func configurar(p: Partida, j: Jogador, t: String) -> void:
 			velocidade *= 0.9
 		"feras":
 			velocidade *= 1.15
+		"specops":
+			if alcance > 2.0:
+				alcance *= 1.15
+			if info.get("slot", "") == "coletor":
+				velocidade *= 1.15
+	# estrelas de elixir já compradas para este tipo
+	var fe := j.fator_elixir(t)
+	hp_max *= fe
+	hp = hp_max
+	dano *= fe
 	barco = info.get("barco", false)
 	var esc: float = info.get("escala", 1.0)
 	altura_alvo = 0.75 * esc + (ALTURA_VOO if voa else 0.0)
@@ -808,7 +818,7 @@ func _tentar_atacar() -> void:
 		return
 	if projetil != "":
 		var anim := RigVoxel.Estado.MAGIA if projetil in ["orbe", "gelo", "fogo", "meteoro", "feixe_dreno"] else RigVoxel.Estado.ATACAR
-		if projetil in ["flecha", "pedrinha"]:
+		if projetil in ["flecha", "pedrinha", "tiro"]:
 			anim = RigVoxel.Estado.DISPARO
 		if rig.locomocao == RigVoxel.Locomocao.BIPEDE or anim != RigVoxel.Estado.MAGIA:
 			rig.tocar(anim)
@@ -978,6 +988,16 @@ func ganhar_abate() -> void:
 			jogador.avisar("%s chegou ao nível %d!" % [info["nome"], nivel()], Color("#ffd870"))
 
 
+## O tipo subiu uma estrela de elixir: reforça quem já existe.
+func aplicar_elixir(antes: float, depois: float) -> void:
+	var k := depois / antes
+	hp_max *= k
+	hp *= k
+	dano *= k
+	Efeitos.brilho_cura(partida, global_position, Color("#ff5ad8"))
+	_mostrar_estrelas()
+
+
 func _mostrar_estrelas() -> void:
 	if _estrelas_no:
 		_estrelas_no.queue_free()
@@ -991,6 +1011,16 @@ func _mostrar_estrelas() -> void:
 		mi.mesh = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.position = Vector3((i - (estrelas - 1) * 0.5) * 0.28, 0, 0)
+		_estrelas_no.add_child(mi)
+	# estrelas de elixir (rosa), numa fileira logo abaixo
+	var ne := jogador.nivel_elixir(tipo) if jogador else 0
+	var me := ModelosRTS.malha("estrela_elixir")
+	for i in ne:
+		var mi := MeshInstance3D.new()
+		mi.mesh = me
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3((i - (ne - 1) * 0.5) * 0.24, -0.26 if estrelas > 0 else 0.0, 0)
+		mi.scale = Vector3.ONE * 0.85
 		_estrelas_no.add_child(mi)
 	if _mascara_visual != 1:
 		_mascara_visual = -1  # força reaplicar a máscara da névoa nos nós novos

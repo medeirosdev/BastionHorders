@@ -101,6 +101,7 @@ var _suave_agachado := 0.0
 var _suave_atordoado := 0.0
 
 var _t := 0.0
+var _giro_roda := 0.0  # fase das rodas/esteiras dos veículos
 var _acao := -1
 var _p := 0.0
 var _passo := 0.0
@@ -369,6 +370,7 @@ func definir_tinta(cor: Color, partes: Array) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta * velocidade
+	_giro_roda += delta * _passo * 9.0 * velocidade
 	_passo = move_toward(_passo, 1.0 if andando and not morto else 0.0, delta * 6.0)
 	_fase_passo += delta * 7.0 * cadencia
 	if morto:
@@ -452,7 +454,7 @@ func _golpe_proprio() -> bool:
 
 func _pose_padrao() -> void:
 	match _acao:
-		Estado.ATACAR: _atacar(_p)
+		Estado.ATACAR: _coice_cano(_p) if _partes.has("cano") else _atacar(_p)
 		Estado.MAGIA: _magia(_p)
 		Estado.DANO: _dano(_p)
 		Estado.GOLPE_LADO: _varrida(_p, 1.0)
@@ -470,7 +472,7 @@ func _pose_padrao() -> void:
 		Estado.ROLAR: _rolar(_p)
 		Estado.ESTOCADA: _estocada(_p)
 		Estado.VARRER: _varrer(_p)
-		Estado.DISPARO: _disparo_besta(_p) if arma == "besta" else _disparo(_p)
+		Estado.DISPARO: _coice_cano(_p) if _partes.has("cano") else (_disparo_besta(_p) if arma == "besta" else _disparo(_p))
 		Estado.PANCADA: _pancada_arma(_p)
 
 
@@ -577,6 +579,18 @@ func _flutuante() -> void:
 	_rot("cabeca", Vector3.RIGHT, sin(_t * 1.3) * 0.06)
 
 
+## Veículo atirando: o cano recua num tranco e volta; o casco balança para trás.
+func _coice_cano(p: float) -> void:
+	var k := 0.0
+	if p < 0.12:
+		k = p / 0.12
+	else:
+		k = 1.0 - smoothstep(0.12, 0.7, p)
+	_mover("cano", Vector3(0, 0, -0.14 * k))
+	_rot("corpo", Vector3.RIGHT, -0.05 * k)
+	_rot("torre", Vector3.RIGHT, -0.03 * k)
+
+
 ## Partes que se movem do mesmo jeito em qualquer criatura.
 func _extras() -> void:
 	for nome: String in _partes:
@@ -590,6 +604,13 @@ func _extras() -> void:
 	_rot("cauda", Vector3.BACK, sin(_t * 1.7) * 0.15)
 	_rot("foco", Vector3.UP, _t * 1.2)
 	_rot("helice", Vector3.UP, _t * 24.0)
+	_rot("rotor_cauda", Vector3.RIGHT, _t * 30.0)
+	for nome: String in _partes:
+		if nome.begins_with("roda_"):
+			_rot(nome, Vector3.RIGHT, _giro_roda)
+	if _partes.has("cano") and locomocao == Locomocao.BIPEDE:
+		# motor ligado: o casco treme um pouco, mais quando anda
+		_mover("corpo", Vector3(0, sin(_t * 55.0) * (0.004 + 0.008 * _passo), 0))
 	_rot("envelope", Vector3.BACK, sin(_t * 0.9) * 0.04)
 
 

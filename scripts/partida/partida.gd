@@ -47,6 +47,7 @@ var neutros: Jogador            # dono dos acampamentos (time 9, fora de `jogado
 var acampamentos: Array = []    # [{"centro": Vector3, "unidades": Array, "limpo": bool}]
 var fauna: Fauna                # bichos selvagens (cervos, javalis, lobos)
 var vulcao: Vulcao              # só na Caldeira de Brasa
+var _explosoes: Array = []       # bombas de elixir prestes a explodir
 var _t_reliquias := 0.0
 var estatisticas: Estatisticas
 var eventos: Eventos             # null com --sem_eventos
@@ -188,6 +189,55 @@ func _cenario(a: AreaJogador, qual: String) -> void:
 		var c := Mapa.celula_de(f.global_position - d * 6.5 + lado * (float(i) - 2.0) * 3.4) - Vector2i.ONE
 		if motivo_nao_construir(j, predios[i], c) == "":
 			criar_estrutura(predios[i], j, c, true)
+	if qual == "canos":
+		# cano por cima de uma paliçada sua, de uma árvore e de um rio
+		var c0 := Mapa.celula_de(base)
+		var cp := c0
+		var ca := c0 + Vector2i(1, 0)
+		var cw := c0 + Vector2i(2, 0)
+		var iw := cw.y * mapa.largura + cw.x
+		var ia := ca.y * mapa.largura + ca.x
+		mapa.alterar_terreno([[ca, Mapa.Terreno.ARVORE, mapa.nivel[ia], false], [cw, Mapa.Terreno.AGUA, mapa.nivel[iw], false]])
+		print("cenário canos: paliçada '%s'" % construir(j, "palicada", cp))
+		var n := construir_linha(j, "cano", cp, cw)
+		print("cenário canos: %d canos de 3; paliçada ainda lá: %s; árvore: %s" % [n, mapa.ocupante.get(cp) is Estrutura and (mapa.ocupante[cp] as Estrutura).tipo == "palicada",
+			mapa.tipo_terreno(ca) == Mapa.Terreno.ARVORE])
+		a.foco = Mapa.centro_celula(ca)
+		a.zoom = 10.0
+		return
+	if qual == "elixir":
+		# tropas de vários tipos (cards), bombas de elixir e uma explosão em cadeia
+		j.elixir = 400.0
+		var us: Array = Dados.FACCOES[j.faccao]["unidades"]
+		for k in 14:
+			criar_unidade(us[1 + k % 4], j, base + lado * (float(k % 7) - 3.0) * 1.1 + d * float(k / 7) * 1.2)
+		for k in 3:
+			criar_unidade(us[0], j, f.global_position + d * 3.0 + lado * float(k))
+		var bombas: Array = []
+		for k in 3:
+			var cb := Mapa.celula_de(base + d * 8.0 + lado * (float(k) - 1.0) * 2.6) - Vector2i.ONE
+			if motivo_nao_construir(j, "bomba_elixir", cb) == "":
+				bombas.append(criar_estrutura("bomba_elixir", j, cb, true))
+		cmd(j, ["elixir", us[1]])
+		cmd(j, ["elixir", us[1]])
+		a.foco = base + d * 4.0
+		a.zoom = 20.0
+		print("cenário elixir: %d bombas, elixir %d, %s com %d estrelas" % [bombas.size(), int(j.elixir), us[1], j.nivel_elixir(us[1])])
+		if "--demolir" in OS.get_cmdline_user_args() and bombas.size() >= 2:
+			var antes := j.ouro
+			var erro_f := cmd(j, ["demolir", [f.nid]])
+			cmd(j, ["demolir", [(bombas[1] as Estrutura).nid]])
+			print("cenário elixir: demolir fortaleza única -> '%s'; bomba demolida devolveu %d de ouro (custo %d)" % [erro_f, j.ouro - antes, int(Dados.ESTRUTURAS["bomba_elixir"]["custo"])])
+			a._selecionar([bombas[0]], false)
+		if "--explodir" in OS.get_cmdline_user_args() and not bombas.is_empty():
+			var ref_b: WeakRef = weakref(bombas[0])
+			get_tree().create_timer(3.0).timeout.connect(func() -> void:
+				var b0: Estrutura = ref_b.get_ref()
+				if b0 != null and b0.vivo:
+					b0.receber_dano(99999.0, "cerco", null)
+				get_tree().create_timer(2.0).timeout.connect(func() -> void:
+					print("cenário elixir: bombas vivas depois da explosão: %d" % j.estruturas.filter(func(e: Estrutura) -> bool: return e.vivo and e.tipo == "bomba_elixir").size())))
+		return
 	if qual == "bichos" and neutros:
 		var ponto := f.global_position + d * 6.0
 		var tipos_b := ["cervo", "cervo", "javali", "lobo_cinza", "lobo_cinza"]
@@ -840,6 +890,11 @@ func avisar_mina(m: Mina, esgotou: bool) -> void:
 func _base_inicial(j: Jogador) -> void:
 	var b := mapa.bases[j.idx]
 	var forte := criar_estrutura("fortaleza", j, b - Vector2i(2, 2), true)
+	# a mina mais perto da base vira infinita: nunca falta ouro para a partida andar
+	var mi := mina_mais_proxima(forte.global_position, 40.0)
+	if mi and not mi.infinita:
+		mi.tornar_infinita()
+		print("mina infinita para %s a %.1f m da fortaleza" % [j.nome, mi.distancia_borda(forte.global_position)])
 	var coletor: String = Dados.FACCOES[j.faccao]["unidades"][0]
 	var basico: String = Dados.FACCOES[j.faccao]["unidades"][1]
 	var meio := Vector3(mapa.largura * 0.5, 0, mapa.altura * 0.5)
@@ -894,6 +949,8 @@ func criar_unidade(t: String, j: Jogador, pos: Vector3) -> Unidade:
 	u.configurar(self, j, t)
 	registrar(u)
 	u.casa = u.position
+	if j.nivel_elixir(t) > 0:
+		u._mostrar_estrelas()
 	if tempo > 1.0 and u.rig:
 		# surge com um pulinho (só visual)
 		var s0 := u.rig.scale
@@ -906,6 +963,58 @@ func criar_unidade(t: String, j: Jogador, pos: Vector3) -> Unidade:
 	if nevoa:
 		nevoa.aplicar(u)  # nasce já escondida se estiver na névoa
 	return u
+
+
+## Compra a próxima estrela de elixir de um tipo de tropa. "" = ok.
+func melhorar_com_elixir(j: Jogador, tipo: String) -> String:
+	if not Dados.UNIDADES.has(tipo) or not tipo in Dados.itens_aba(1, j.faccao):
+		return "Tropa inválida"
+	var n := j.nivel_elixir(tipo)
+	if n >= Dados.ELIXIR_MAX_NIVEL:
+		return "Já tem 3 estrelas"
+	var custo := Dados.custo_elixir(tipo, n)
+	if j.elixir < custo:
+		return "Elixir insuficiente (%d)" % custo
+	j.elixir -= custo
+	var antes := j.fator_elixir(tipo)
+	j.nivel_tropa[tipo] = n + 1
+	var depois := j.fator_elixir(tipo)
+	for u: Unidade in j.unidades:
+		if u.vivo and u.tipo == tipo:
+			u.aplicar_elixir(antes, depois)
+	if j.humano:
+		j.avisar("%s: %s com elixir!" % [Dados.nome(tipo, j.faccao), "★".repeat(n + 1)], Color("#ff8ae6"))
+		Som.tocar("elixir_melhora", null, -4.0)
+	print("[%.1f] %s melhorou %s para %d estrelas de elixir" % [tempo, j.nome, tipo, n + 1])
+	if n + 1 >= Dados.ELIXIR_MAX_NIVEL and estatisticas:
+		estatisticas.marcar(j, "elixir_3")
+	return ""
+
+
+## Bomba de elixir destruída: explode logo depois (as vizinhas explodem em cadeia).
+func agendar_explosao(pos: Vector3, raio: float, dano: float) -> void:
+	_explosoes.append({"pos": pos, "raio": raio, "dano": dano, "t": 0.35})
+
+
+func _passo_explosoes(dt: float) -> void:
+	for ex: Dictionary in _explosoes.duplicate():
+		ex["t"] -= dt
+		if ex["t"] > 0.0:
+			continue
+		_explosoes.erase(ex)
+		var pos: Vector3 = ex["pos"]
+		var raio: float = ex["raio"]
+		for e: Entidade in _entidades_em(pos, raio):
+			if not e.vivo:
+				continue
+			var d := e.distancia_borda(pos)
+			if d > raio:
+				continue
+			# tudo em volta leva dano: amigo, inimigo, bicho e prédio
+			e.receber_dano(float(ex["dano"]) * lerpf(1.0, 0.45, d / raio), "explosao", null)
+		Efeitos.explosao_elixir(self, pos, raio)
+		tocar_som("elixir_explode", pos, 2.0)
+		tremer(pos, 0.9)
 
 
 func criar_estrutura(t: String, j: Jogador, celula: Vector2i, pronta := false) -> Estrutura:
@@ -946,10 +1055,15 @@ func motivo_nao_construir(j: Jogador, t: String, celula: Vector2i) -> String:
 		if mapa.ocupante.has(celula) or not mapa.construivel(celula):
 			return "Só dá para cavar em chão plano livre"
 	elif inf.get("cano", false):
-		# cano passa por qualquer chão andável e por cima das montanhas
-		if mapa.ocupante.has(celula) or not mapa.dentro(celula) \
-				or not (mapa.terreno_livre(celula) or mapa.tipo_terreno(celula) == Mapa.Terreno.ROCHA):
+		# cano tem prioridade: passa por qualquer chão, por cima das montanhas e
+		# dos rios, e derruba árvores e barreiras suas que estiverem no caminho
+		if not mapa.dentro(celula):
+			return "Fora do mapa"
+		if mapa.ocupante.has(celula) and not _cano_derruba(j, mapa.ocupante[celula]):
 			return "Lugar ocupado"
+		var ter := mapa.tipo_terreno(celula)
+		if not (mapa.terreno_livre(celula) or ter in [Mapa.Terreno.ROCHA, Mapa.Terreno.ARVORE, Mapa.Terreno.AGUA]):
+			return "O cano não passa por aqui"
 	elif inf.get("doca", false):
 		if not _cabe_doca(celula, inf["tam"]):
 			return "Precisa de chão livre e sem degrau na margem"
@@ -962,7 +1076,7 @@ func motivo_nao_construir(j: Jogador, t: String, celula: Vector2i) -> String:
 	var tam: Vector2i = inf["tam"]
 	var centro := Vector2(celula) + Vector2(tam) * 0.5
 	# a doca alcança o dobro: o rio raramente passa colado na base
-	if not em_alcance_construcao(j, celula, tam, Dados.RAIO_CONSTRUCAO if inf.get("doca", false) else 0.0) \
+	if not inf.get("qualquer_lugar", false) and not em_alcance_construcao(j, celula, tam, Dados.RAIO_CONSTRUCAO if (inf.get("doca", false) or inf.get("alcance_extra", false)) else 0.0) \
 			and not ((inf.get("cano", false) or inf.get("extrator", false)) and _cano_colado(j, celula, tam)):
 		return "Longe demais da sua base"
 	for u: Unidade in inimigos_em(Vector3(centro.x, 0, centro.y), maxf(tam.x, tam.y) + 1.0, j.time):
@@ -1014,6 +1128,22 @@ func em_alcance_construcao(j: Jogador, celula: Vector2i, tam: Vector2i, extra :=
 	return false
 
 
+## O cano pode passar por cima disto (removendo)? Só barreiras do próprio dono.
+func _cano_derruba(j: Jogador, o: Variant) -> bool:
+	return o is Estrutura and is_instance_valid(o) and (o as Estrutura).vivo and (o as Estrutura).jogador == j \
+		and (o as Estrutura).info["categoria"] == "barreira"
+
+
+## Abre a célula para o cano: árvore cai, barreira sua é desmontada.
+func _abrir_caminho_cano(j: Jogador, celula: Vector2i) -> void:
+	if mapa.tipo_terreno(celula) == Mapa.Terreno.ARVORE:
+		golpear_arvore(celula, VIDA_ARVORE * 10.0)
+	var o = mapa.ocupante.get(celula)
+	if _cano_derruba(j, o):
+		(o as Estrutura).demolida = true
+		(o as Estrutura).morrer(null)
+
+
 func construir(j: Jogador, t: String, celula: Vector2i) -> String:
 	var motivo := motivo_nao_construir(j, t, celula)
 	if motivo != "":
@@ -1021,6 +1151,8 @@ func construir(j: Jogador, t: String, celula: Vector2i) -> String:
 	var custo: int = Dados.ESTRUTURAS[t]["custo"]
 	if not j.gastar(custo):
 		return "Ouro insuficiente"
+	if Dados.ESTRUTURAS[t].get("cano", false):
+		_abrir_caminho_cano(j, celula)
 	criar_estrutura(t, j, celula)
 	estatisticas.construiu(j, t)
 	tocar_som("comprar", Mapa.centro_celula(celula), -8.0)
@@ -1173,12 +1305,24 @@ func mult_alcance_torre(_e: Estrutura) -> float:
 	return 1.0
 
 
-func demolir(e: Estrutura) -> void:
-	if not e.vivo:
-		return
+## Ouro de volta ao demolir: 20% do custo (obra ainda em andamento: 90%).
+static func reembolso_demolir(e: Estrutura) -> int:
 	var custo: int = e.info.get("custo", 0)
-	e.jogador.ouro += int(custo * (0.5 if e.construida else 0.9))
+	return int(custo * (Dados.REEMBOLSO_DEMOLIR if e.construida else 0.9))
+
+
+func demolir(e: Estrutura) -> String:
+	if not e.vivo:
+		return ""
+	if e.tipo == "fortaleza" and e.jogador.contar("fortaleza") <= 1:
+		return "Não dá para derrubar a última Fortaleza"
+	var volta := reembolso_demolir(e)
+	e.jogador.ouro += volta
+	e.demolida = true  # desmonta com cuidado: a bomba de elixir não explode
+	if e.jogador.humano and volta > 0:
+		Efeitos.texto(self, e.global_position + Vector3(0, 1.5, 0), "+%d" % volta, Color("#ffd870"), 40)
 	e.morrer(null)
+	return ""
 
 
 ## "" se entrou na fila; senão, o motivo.
@@ -1291,6 +1435,8 @@ func executar_comando(j: Jogador, c: Array) -> String:
 					u.mandar_mover(u.guarnicao.global_position + Vector3(0, 0, u.guarnicao.tam.y * 0.5 + 1.0))
 		"construir":
 			return construir(j, c[1], c[2])
+		"elixir":  # [tipo de tropa]: compra a próxima estrela de elixir
+			return melhorar_com_elixir(j, String(c[1]))
 		"derrubar":  # [nids, célula da árvore]
 			var ca: Vector2i = c[2]
 			if mapa.tipo_terreno(ca) != Mapa.Terreno.ARVORE:
@@ -1302,9 +1448,12 @@ func executar_comando(j: Jogador, c: Array) -> String:
 				var motivo := motivo_nao_construir(j, c[1], c[2])
 				return motivo if motivo != "" else "Ouro insuficiente"
 		"demolir":
+			var erro_d := ""
 			for e: Estrutura in _minhas(j, c[1], "e"):
-				if e.tipo != "fortaleza":
-					demolir(e)
+				var r_d := demolir(e)
+				if r_d != "":
+					erro_d = r_d
+			return erro_d
 		"treinar":
 			return treinar(j, c[1])
 		"cancelar":
@@ -1565,6 +1714,11 @@ func _processo(delta: float) -> void:
 		fauna.processar(delta)
 	if vulcao:
 		vulcao.processar(delta)
+	if not _explosoes.is_empty():
+		_passo_explosoes(delta)
+	for m: Mina in minas:
+		if m.infinita:
+			m.passo_renda(delta)
 	if sobrevivencia:
 		sobrevivencia.processar(delta)
 	if ambiente:

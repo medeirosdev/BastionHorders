@@ -56,6 +56,17 @@ func _ready() -> void:
 	_mus_cmb = _laco("musica_combate", "Musica")
 	_vento = _laco("amb_vento", "Ambiente")
 	_ler_config()
+	if OS.get_environment("BASTION_ESCONDIDO") == "1":
+		_esconder_janela()
+
+
+## Testes automáticos (tools/teste.sh): joga a janela para fora da tela, para
+## não ficar na frente de quem está trabalhando (minimizada ela para de desenhar).
+func _esconder_janela() -> void:
+	for i in 3:
+		await get_tree().process_frame
+		var tela := DisplayServer.screen_get_size()
+		DisplayServer.window_set_position(Vector2i(tela.x * 3, tela.y * 3))
 
 
 func _criar_buses() -> void:

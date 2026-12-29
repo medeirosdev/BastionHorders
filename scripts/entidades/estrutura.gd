@@ -27,6 +27,8 @@ var _folha: MeshInstance3D
 var _anel: MeshInstance3D
 var _bandeira_encontro: MeshInstance3D
 var _altura_modelo := 3.0
+var _altura_topo_base := 0.0
+var demolida := false  # derrubada pelo dono (não explode)
 var _voxels_destrocos: Array = []
 
 # Torre
@@ -114,6 +116,7 @@ func _montar_predio() -> void:
 		topo = MeshInstance3D.new()
 		topo.mesh = m["topo"]
 		topo.position = Vector3(0, m["altura_topo"], 0)
+		_altura_topo_base = m["altura_topo"]
 		add_child(topo)
 		_altura_modelo = m["altura_topo"] + (m["topo"] as ArrayMesh).get_aabb().end.y
 	altura_alvo = minf(_altura_modelo * 0.5, 1.5)
@@ -365,6 +368,8 @@ func passo(delta: float) -> void:
 		_processar_casa(delta)
 	elif info.get("extrator", false):
 		_processar_extrator(delta)
+	elif info.has("elixir"):
+		_processar_bomba_elixir(delta)
 	if caldeirao:
 		_processar_oleo(delta)
 	if info.has("renda"):
@@ -764,6 +769,19 @@ func _processar_casa(delta: float) -> void:
 			jogador.avisar("Nasceu uma criança numa casa!", Color("#ffd8e8"))
 
 
+# --- Bomba de elixir -------------------------------------------------------------------
+
+func _processar_bomba_elixir(delta: float) -> void:
+	jogador.elixir += float(info["elixir"]) * delta
+	if topo:  # pistão sobe e desce, o tanque pulsa
+		var t := partida.tempo * 2.6 + float(nid % 7) * 0.7
+		topo.position.y = _altura_topo_base + absf(sin(t)) * 0.12
+	_t_pepita -= delta
+	if _t_pepita <= 0.0 and visible:
+		_t_pepita = 1.1
+		Efeitos.bolha_elixir(partida, global_position + Vector3(0, _altura_modelo * 0.85, 0), _mascara_visual)
+
+
 # --- Extrator de ouro ----------------------------------------------------------------
 
 func mina_do_extrator() -> Mina:
@@ -953,6 +971,9 @@ func morrer(atacante: Entidade = null) -> void:
 	_pepitas.clear()
 	if info.get("cano", false) or info.get("extrator", false) or info.get("deposito", false):
 		partida.rede_suja = true
+	if info.has("explode") and not demolida:
+		var ex: Dictionary = info["explode"]
+		partida.agendar_explosao(global_position, float(ex["raio"]), float(ex["dano"]) * (0.4 + 0.6 * progresso))
 	partida.ao_morrer(self, atacante)
 	var pos: PackedVector3Array = _voxels_destrocos[0] if not _voxels_destrocos.is_empty() else PackedVector3Array()
 	var cores: PackedColorArray = _voxels_destrocos[1] if not _voxels_destrocos.is_empty() else PackedColorArray()

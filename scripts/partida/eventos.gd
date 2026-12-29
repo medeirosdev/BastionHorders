@@ -8,7 +8,7 @@ const PRIMEIRO := 210.0
 const INTERVALO := Vector2(150.0, 230.0)
 const AVISO_METEORO := 9.0
 const VIDA_MINA_METEORO := 300.0
-const OURO_METEORO := 1500
+const OURO_METEORO := 3000
 const DURACAO_PRAGA := 90.0
 const RAIO_PROTECAO_PRAGA := 10.0
 

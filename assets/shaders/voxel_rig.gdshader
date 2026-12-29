@@ -50,8 +50,11 @@ vec3 detalhe_voxel(vec3 base, vec2 uv, float alfa, float topo) {
 	float px = fwidth(uv.x) + fwidth(uv.y);
 	float largura = max(0.08, px * 0.9);
 	float chanfro = 1.0 - smoothstep(0.0, largura, d);
+	// fio escuro bem na quina: separa um bloco do outro mesmo com a mesma cor
+	float fio = 1.0 - smoothstep(0.0, max(0.035, px * 0.6), d);
 	float perto = clamp(1.0 - px * 2.2, 0.0, 1.0);
 	base *= 1.0 + chanfro * (0.07 + 0.13 * topo) * (0.4 + 0.6 * perto);
+	base *= 1.0 - fio * 0.2 * (0.45 + 0.55 * perto);
 	vec2 cel = floor(uv * 4.0);
 	float h = hash_voxel(cel + base.rg * 97.3 + base.b * 31.7);
 	base *= 1.0 + (h - 0.5) * 0.13 * perto;

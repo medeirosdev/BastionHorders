@@ -14,7 +14,7 @@ const PASSO_RIO := 0.3           # segundos por célula que a lava avança
 const DURACAO_LAVA := 45.0       # depois do rio parar, quanto tempo a lava fica acesa
 const DANO_LAVA := 45.0          # em quem estiver na célula quando a lava chega
 const DANO_BOMBA := 70.0
-const OURO_MINA := 1600
+const OURO_MINA := 3200
 const VIDA_MINA := 300.0
 
 var partida: Partida

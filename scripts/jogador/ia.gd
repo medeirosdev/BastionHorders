@@ -265,7 +265,15 @@ func _aglomerado(de: Vector3, alcance: float) -> Array:
 ## Uma melhoria por vez: ramos de torre, muralhas que evoluem, caldeirões e
 ## armadilhas na frente do portão.
 func _melhorias() -> void:
+	_gastar_elixir()
 	if j.ouro < 150:
+		return
+	if partida.tempo > 200.0 and j.tem_predio("quartel") and j.ouro >= 280 \
+			and j.contar("bomba_elixir") < (1 if partida.tempo < 520.0 else 2 + mini(j.dificuldade, 1)):
+		_bomba_elixir()
+		return
+	if partida.tempo > 840.0 and j.ouro >= 950 and j.contar("fortaleza") < 2:
+		_nova_fortaleza()
 		return
 	if partida.tempo > _t_extrator and j.tem_predio("deposito") and j.contar("extrator") < 2 and j.ouro >= 230:
 		_t_extrator = partida.tempo + 150.0
@@ -322,6 +330,43 @@ func _extrator() -> void:
 		a.y = melhor.y + 2 if cf.y > ce.y else melhor.y - 1
 	var b := Vector2i(clampi(roundi(ce.x - 0.5), f.celula.x - 1, f.celula.x + f.tam.x), clampi(roundi(ce.y - 0.5), f.celula.y - 1, f.celula.y + f.tam.y))
 	partida.cmd(j, ["linha", "cano", a, b])
+
+
+## Bomba de elixir atrás da base, longe dos outros prédios (ela explode).
+func _bomba_elixir() -> void:
+	var f := j.fortaleza()
+	if f == null:
+		return
+	var c := _lugar_perto("bomba_elixir", f.global_position - _dir_inimigo() * 9.0, 0, 5)
+	if c.x >= 0:
+		partida.cmd(j, ["construir", "bomba_elixir", c])
+
+
+## Estrela de elixir para o tipo de soldado mais numeroso.
+func _gastar_elixir() -> void:
+	var conta := {}
+	for u: Unidade in j.unidades:
+		if u.vivo and not u.eh_coletor() and not u.barco:
+			conta[u.tipo] = int(conta.get(u.tipo, 0)) + 1
+	var melhor := ""
+	for t: String in conta:
+		if j.nivel_elixir(t) < Dados.ELIXIR_MAX_NIVEL and (melhor == "" or int(conta[t]) > int(conta[melhor])):
+			melhor = t
+	if melhor != "" and int(conta[melhor]) >= 3 and j.elixir >= Dados.custo_elixir(melhor, j.nivel_elixir(melhor)):
+		partida.cmd(j, ["elixir", melhor])
+
+
+## Segunda fortaleza perto de uma mina boa, para expandir.
+func _nova_fortaleza() -> void:
+	var f := j.fortaleza()
+	if f == null:
+		return
+	var m := partida.mina_mais_proxima(f.global_position + _dir_inimigo() * 14.0, 30.0)
+	if m == null or m.ouro < 2000 or m.global_position.distance_to(f.global_position) < 14.0:
+		return
+	var c := _lugar_perto("fortaleza", m.global_position, 4, 7)
+	if c.x >= 0:
+		partida.cmd(j, ["construir", "fortaleza", c])
 
 
 func _armadilhas() -> void:

@@ -18,7 +18,9 @@ static func rig_unidade(modelo: String, cor: Color) -> RigVoxel:
 	if cena == null:
 		var rig: RigVoxel
 		var vb: VoxelBuilder
-		if FaccoesVoxel.existe(modelo):
+		if GuerraVoxel.existe(modelo):
+			vb = GuerraVoxel.builder(modelo, cor)
+		elif FaccoesVoxel.existe(modelo):
 			vb = FaccoesVoxel.builder(modelo, cor)
 		elif UnidadesVoxel.existe(modelo):
 			vb = UnidadesVoxel.builder(modelo, cor)
@@ -27,7 +29,9 @@ static func rig_unidade(modelo: String, cor: Color) -> RigVoxel:
 			Acabamento.faixa_time(vb, cor)
 		Acabamento.unidade(vb)
 		rig = vb.construir_rig()
-		if FaccoesVoxel.existe(modelo):
+		if GuerraVoxel.existe(modelo):
+			GuerraVoxel.configurar(rig, modelo)
+		elif FaccoesVoxel.existe(modelo):
 			FaccoesVoxel.configurar(rig, modelo)
 		elif UnidadesVoxel.existe(modelo):
 			UnidadesVoxel.configurar(rig, modelo)
@@ -111,6 +115,7 @@ static func malha(nome: String) -> ArrayMesh:
 	var m: ArrayMesh
 	match nome:
 		"mina": m = _mina().construir(true)
+		"mina_infinita": m = _mina_infinita().construir(true)
 		"mina_vazia": m = _mina(true).construir(true)
 		"arvore_0": m = _arvore(0).construir(true)
 		"arvore_1": m = _arvore(1).construir(true)
@@ -146,6 +151,11 @@ static func malha(nome: String) -> ArrayMesh:
 		"andaime": m = _andaime().construir(false)
 		"insignia": m = _insignia().construir(true)
 		"estrela": m = _estrela().construir(true)
+		"tiro": m = _tiro().construir(true)
+		"obus": m = _bola(1.4, Color("#3a3d30"), 0.0, 0.2).construir(true)
+		"missil": m = _missil().construir(true)
+		"estrela_elixir": m = _estrela(Color("#ff4fd2")).construir(true)
+		"gota_elixir": m = _bola(1.2, Color("#ff4fd2"), 1.6, 0.2).construir(true)
 		"caneca": m = _caneca().construir(true)
 		"livro": m = _livro().construir(true)
 		"pepita": m = _bola(1.1, Color("#ffd23f"), 1.4, 0.2).construir(true)
@@ -198,9 +208,24 @@ static func _gema(cor: Color) -> VoxelBuilder:
 
 ## Estrela dourada sobre torres melhoradas (nível 2).
 ## Estrelinha de veterano (com espessura: aparece de qualquer ângulo).
-static func _estrela() -> VoxelBuilder:
+static func _tiro() -> VoxelBuilder:
+	var v := VoxelBuilder.new(0.035)
+	v.caixa(Vector3i(0, 0, -4), Vector3i(0, 0, 3), Color("#ffe9a0"), 3.0, 0.1)
+	return v
+
+
+static func _missil() -> VoxelBuilder:
+	var v := VoxelBuilder.new(0.05)
+	v.caixa(Vector3i(-1, -1, -4), Vector3i(0, 0, 3), Color("#d8dcd0"), 0.0, 0.3)
+	v.caixa(Vector3i(-1, -1, 4), Vector3i(0, 0, 4), Color("#c83a2a"))
+	for d in [Vector3i(-2, -1, -4), Vector3i(1, -1, -4), Vector3i(-1, -2, -4), Vector3i(-1, 1, -4)]:
+		v.por(d, Color("#5a5e52"))
+	v.caixa(Vector3i(-1, -1, -5), Vector3i(0, 0, -5), Color("#ffb02e"), 3.0)
+	return v
+
+
+static func _estrela(ouro := Color("#ffd23f")) -> VoxelBuilder:
 	var v := VoxelBuilder.new(0.045)
-	var ouro := Color("#ffd23f")
 	v.caixa(Vector3i(-1, -1, -1), Vector3i(1, 1, 1), ouro, 1.6, 0.25)
 	for d in [Vector3i(0, 2, 0), Vector3i(0, -2, 0), Vector3i(2, 0, 0), Vector3i(-2, 0, 0), Vector3i(0, 0, 2), Vector3i(0, 0, -2)]:
 		v.por(d, ouro, 1.8, 0.25)
@@ -247,6 +272,21 @@ static func _mina(vazia := false) -> VoxelBuilder:
 	v.caixa(Vector3i(8, 0, 11), Vector3i(8, 4, 11), Color("#5a3e26"))
 	v.caixa(Vector3i(4, 4, 11), Vector3i(8, 4, 11), Color("#5a3e26"))
 	v.caixa(Vector3i(5, 0, 10), Vector3i(7, 3, 10), Color("#1a1612"))
+	return v
+
+
+## Mina infinita: a mina comum tomada por cristais grandes de ouro claro e
+## um anel de pedras brilhantes em volta.
+static func _mina_infinita() -> VoxelBuilder:
+	var v := _mina()
+	var claro := Color("#ffe9a0")
+	v.veias(Color("#ffe27a"), 0.9, 33, 0.06, 0.22)
+	v.cristal(Vector3(8, 4, 7), Vector3(0.5, 1, 0.3), 5.0, 1.4, claro, 1.2)
+	v.cristal(Vector3(5, 5, 5), Vector3(-0.2, 1, -0.3), 6.0, 1.6, claro, 1.2)
+	v.cristal(Vector3(9, 2, 9), Vector3(0.6, 1, 0.6), 3.5, 1.0, claro, 1.2)
+	for k in 8:
+		var a := TAU * k / 8.0
+		v.por(Vector3i(6 + roundi(cos(a) * 6.6), 0, 6 + roundi(sin(a) * 6.6)), claro, 1.0)
 	return v
 
 

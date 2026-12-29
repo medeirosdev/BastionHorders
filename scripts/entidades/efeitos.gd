@@ -80,6 +80,60 @@ static func poeira(partida: Partida, pos: Vector3, tamanho: float) -> void:
 	_particulas(partida.mundo, pos + Vector3(0, 0.3, 0), Color("#8a7a66"), int(20 + tamanho * 8), 2.0, 1.2, -1.5, 2.0)
 
 
+## Explosão da bomba de elixir: clarão rosa, anel de choque e fumaça.
+static func explosao_elixir(partida: Partida, pos: Vector3, raio: float) -> void:
+	_particulas(partida.mundo, pos + Vector3(0, 0.6, 0), Color("#ff4fd2"), 70, 7.0, 0.9, -6.0, 1.8)
+	_particulas(partida.mundo, pos + Vector3(0, 0.4, 0), Color("#ffd0f4"), 30, 4.0, 0.5, -2.0, 1.2)
+	_particulas(partida.mundo, pos + Vector3(0, 0.8, 0), Color("#5a4a58"), 26, 1.6, 2.2, 1.2, 2.6)
+	var luz := OmniLight3D.new()
+	luz.light_color = Color("#ff6ae0")
+	luz.omni_range = raio * 3.2
+	luz.light_energy = 6.0
+	partida.mundo.add_child(luz)
+	luz.global_position = pos + Vector3(0, 1.2, 0)
+	var tw := luz.create_tween()
+	tw.tween_property(luz, "light_energy", 0.0, 0.6)
+	tw.tween_callback(luz.queue_free)
+	# anel de choque no chão
+	var anel := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = 0.85
+	tor.outer_radius = 1.0
+	anel.mesh = tor
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.45, 0.9, 0.85)
+	anel.material_override = mat
+	anel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	partida.mundo.add_child(anel)
+	anel.global_position = pos + Vector3(0, 0.15, 0)
+	anel.scale = Vector3(0.3, 0.2, 0.3)
+	var ta := anel.create_tween().set_parallel(true)
+	ta.tween_property(anel, "scale", Vector3(raio, 0.2, raio), 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	ta.tween_property(mat, "albedo_color:a", 0.0, 0.45)
+	ta.chain().tween_callback(anel.queue_free)
+
+
+## Clarão do cano (tiro de fuzil ou de canhão): faíscas e um fiapo de fumaça.
+static func clarao_tiro(partida: Partida, origem: Vector3, destino: Vector3, forca := 1.0) -> void:
+	var dir := (destino - origem)
+	dir.y = 0.0
+	var boca := origem + (dir.normalized() * 0.35 if dir.length() > 0.01 else Vector3.ZERO)
+	var p := _particulas(partida.mundo, boca, Color("#ffd870"), int(4 * forca) + 2, 1.5 * forca, 0.12, 0.0, 0.5 * forca)
+	p.direction = dir.normalized() if dir.length() > 0.01 else Vector3.UP
+	p.spread = 25.0
+	if forca > 1.5:
+		_particulas(partida.mundo, boca, Color("#8a867c"), 10, 0.8, 1.0, 0.8, 1.4)
+
+
+## Bolhas rosa saindo do tanque da bomba (só visual).
+static func bolha_elixir(partida: Partida, pos: Vector3, mascara: int) -> void:
+	var p := _particulas(partida.mundo, pos, Color("#ff7ae6"), 4, 0.5, 1.0, 1.4, 0.55)
+	if mascara != 1:
+		p.layers = maxi(1, mascara)
+
+
 static func brilho_cura(partida: Partida, pos: Vector3, cor: Color) -> void:
 	_particulas(partida.mundo, pos + Vector3(0, 0.5, 0), cor, 6, 1.2, 0.7, 1.5, 0.7)
 

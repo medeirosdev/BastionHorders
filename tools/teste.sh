@@ -8,9 +8,9 @@ cat > override.cfg <<CFG
 [display]
 window/size/no_focus=true
 window/size/initial_position_type=0
-window/size/initial_position=Vector2i(0, 300)
+window/size/initial_position=Vector2i(6000, 6000)
 window/vsync/vsync_mode=0
 CFG
 trap 'rm -f override.cfg' EXIT
 CENA=${CENA:-res://scenes/partida/partida.tscn}
-godot --audio-driver Dummy --path . "$CENA" "$@"
+BASTION_ESCONDIDO=1 godot --audio-driver Dummy --path . "$CENA" "$@"

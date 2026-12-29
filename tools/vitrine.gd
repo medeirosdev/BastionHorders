@@ -55,7 +55,7 @@ func _init() -> void:
 			x += 2.2
 		_camera(raiz, Vector3(x * 0.5 - 1.1, 4.0, 10.5), Vector3(x * 0.5 - 1.1, 0.7, 0))
 	else:
-		var lista: Array = Dados.itens_aba(0, faccao) + ["fortaleza"] if modo == "estruturas" else Dados.itens_aba(3, faccao)
+		var lista: Array = Dados.itens_aba(0, faccao) if modo == "estruturas" else Dados.itens_aba(3, faccao)
 		for t: String in lista:
 			if not Dados.ESTRUTURAS.has(t):
 				continue  # a aba Base também lista unidades (caravana, barco)

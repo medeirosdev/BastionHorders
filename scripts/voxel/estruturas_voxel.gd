@@ -24,6 +24,8 @@ const PALETAS := {
 		"madeira": Color("#5a3e2a"), "detalhe": Color("#c08a3a"), "brilho": Color("#ff9a4a"), "janela": Color("#1a1210")},
 	"feras": {"parede": Color("#a0805a"), "pedra": Color("#6a5a48"), "base": Color("#4a3c2c"),
 		"madeira": Color("#5a3a22"), "detalhe": Color("#e6dcc4"), "brilho": Color("#ff7a4a"), "janela": Color("#1e140c")},
+	"specops": {"parede": Color("#a8a89a"), "pedra": Color("#7a7a70"), "base": Color("#55554c"),
+		"madeira": Color("#5a4a36"), "detalhe": Color("#7a8650"), "brilho": Color("#ffd27a"), "janela": Color("#1a1e1e")},
 }
 
 
@@ -39,7 +41,9 @@ static func estrutura(tipo: String, faccao: String, cor: Color) -> Dictionary:
 	var topo: VoxelBuilder = null
 	var altura_topo := 0.0
 	var telhado := cor if faccao != "corrompidos" else cor.darkened(0.35)
-	match tipo:
+	if faccao == "specops" and GuerraVoxel.tem_predio(tipo):
+		GuerraVoxel.predio(tipo, v, w, d, pal, telhado)
+	else: match tipo:
 		"fortaleza": _fortaleza(v, w, d, pal, telhado, faccao)
 		"fazenda": _fazenda(v, w, d, pal, telhado, faccao)
 		"quartel": _quartel(v, w, d, pal, telhado, faccao)
@@ -53,6 +57,10 @@ static func estrutura(tipo: String, faccao: String, cor: Color) -> Dictionary:
 		"extrator":
 			var h := _extrator(v, w, d, pal, telhado)
 			topo = _extrator_roda(pal)
+			altura_topo = h * T
+		"bomba_elixir":
+			var h := _bomba_elixir(v, w, d, pal, telhado)
+			topo = _bomba_elixir_pistao()
 			altura_topo = h * T
 		_:
 			if Dados.ESTRUTURAS[tipo]["categoria"] == "torre":
@@ -416,6 +424,57 @@ static func _extrator_roda(pal: Dictionary) -> VoxelBuilder:
 	return t
 
 
+## Bomba de elixir: tanque redondo de elixir rosa brilhante com cintas de
+## ferro, sobre uma base de pedra com canos enfiados no chão.
+static func _bomba_elixir(v: VoxelBuilder, w: int, d: int, pal: Dictionary, telhado: Color) -> int:
+	var ferro := Color("#3e424a")
+	var cobre := Color("#b06a3a")
+	var elixir := Color("#ff4fd2")
+	_laje(v, 0, 0, w - 1, d - 1, 0, 0, pal["base"])
+	_laje(v, 1, 1, w - 2, d - 2, 1, 1, pal["pedra"])
+	var cx := (w - 1) * 0.5
+	var cz := (d - 1) * 0.5
+	for y in range(2, 9):
+		for x in w:
+			for z in d:
+				var r := Vector2(x - cx, z - cz).length()
+				if r > 2.9:
+					continue
+				var borda := r > 1.9
+				if y == 2 or y == 8:
+					v.por(Vector3i(x, y, z), ferro if borda else ferro.lightened(0.1), 0.0, 0.35)
+				elif borda:
+					# cintas e colunas de ferro; o resto é vidro cheio de elixir
+					var coluna := (x == 1 or x == w - 2) and absf(z - cz) < 0.6 or (z == 1 or z == d - 2) and absf(x - cx) < 0.6
+					if y == 5 or coluna:
+						v.por(Vector3i(x, y, z), ferro, 0.0, 0.35)
+					else:
+						var bolha := VoxelBuilder.aleatorio(Vector3i(x, y, z), 41) > 0.82
+						v.por(Vector3i(x, y, z), elixir.lightened(0.35) if bolha else elixir.lerp(Color("#b02a9a"), float(y % 2) * 0.25), 1.3, 0.1)
+	# tampa em domo e rebites de cobre
+	_laje(v, 2, 2, w - 3, d - 3, 9, 9, ferro.lightened(0.05))
+	v.caixa(Vector3i(3, 10, 3), Vector3i(w - 4, 10, d - 4), cobre, 0.0, 0.3)
+	# canos que descem para o chão nos cantos e faixa da cor do dono
+	for c in [Vector2i(0, 0), Vector2i(w - 1, 0), Vector2i(0, d - 1), Vector2i(w - 1, d - 1)]:
+		v.caixa(Vector3i(c.x, 1, c.y), Vector3i(c.x, 4, c.y), cobre, 0.0, 0.3)
+		v.por(Vector3i(c.x, 5, c.y), cobre.darkened(0.3))
+	v.caixa(Vector3i(0, 1, d / 2), Vector3i(0, 1, d / 2), telhado)
+	v.caixa(Vector3i(w - 1, 1, d / 2 - 1), Vector3i(w - 1, 1, d / 2 - 1), telhado)
+	# placa de perigo
+	v.por(Vector3i(w / 2, 3, 0), Color("#f2c230"), 0.2)
+	v.por(Vector3i(w / 2 - 1, 3, 0), Color("#1e1e22"))
+	return 11
+
+
+static func _bomba_elixir_pistao() -> VoxelBuilder:
+	var t := VoxelBuilder.new(T)
+	var ferro := Color("#5a5e66")
+	t.caixa(Vector3i(-1, 0, -1), Vector3i(0, 2, 0), ferro, 0.0, 0.35)
+	t.caixa(Vector3i(-2, 3, -2), Vector3i(1, 3, 1), Color("#3e424a"), 0.0, 0.35)
+	t.caixa(Vector3i(-1, 4, -1), Vector3i(0, 4, 0), Color("#ff4fd2"), 1.6, 0.1)
+	return t
+
+
 # --- Torres --------------------------------------------------------------------
 
 ## Corpo da torre (fixo). Devolve a altura (em voxels) onde fica o topo.
@@ -431,6 +490,7 @@ static func _torre_base(v: VoxelBuilder, w: int, d: int, pal: Dictionary, _telha
 		"estandarte_guerra": alto = 2
 		"torre_morteiro", "torre_vapor": alto = 8
 		"torre_espinhos": alto = 6
+		"ninho_metralhadora": alto = 3
 	_laje(v, 0, 0, w - 1, d - 1, 0, 0, pal["base"])
 	if tipo == "obelisco":
 		_laje(v, 1, 1, w - 2, d - 2, 1, alto - 1, pal["pedra"])
@@ -503,6 +563,19 @@ static func _torre_topo(tipo: String, pal: Dictionary, telhado: Color, faccao: S
 				t.por(Vector3i(x, 7, 0), telhado.darkened(0.25))
 			t.caixa(Vector3i(-1, 10, 1), Vector3i(1, 12, 1), pal["detalhe"], 0.6)
 			t.por(Vector3i(0, 17, 0), pal["detalhe"], 0.5, 0.3)
+		"ninho_metralhadora":
+			# bunker baixo de sacos de areia com a metralhadora no tripé
+			for x in range(-4, 4):
+				for z in range(-4, 4):
+					if x == -4 or x == 3 or z == -4 or z == 3:
+						for k in 2:
+							t.por(Vector3i(x, k, z), GuerraVoxel.AREIA.darkened(0.08 * float((x + z + k) % 2)))
+			t.caixa(Vector3i(-1, 0, -1), Vector3i(0, 1, 0), GuerraVoxel.ACO_ESC)
+			t.caixa(Vector3i(-1, 2, -2), Vector3i(0, 2, 5), GuerraVoxel.ACO_ESC, 0.0, 0.3)
+			t.caixa(Vector3i(-3, 2, 2), Vector3i(2, 3, 2), GuerraVoxel.OLIVA_ESC)
+			t.esvaziar(Vector3i(-1, 2, 2), Vector3i(0, 2, 2))
+			t.por(Vector3i(1, 2, -1), Color("#d8b040"))  # cinta de balas
+			t.por(Vector3i(-3, 2, -3), telhado)
 		"torre_morteiro":
 			t.caixa(Vector3i(-3, 0, -3), Vector3i(2, 1, 2), Color("#4a4d52"), 0.0, 0.3)
 			for k in 7:  # tubo grosso inclinado

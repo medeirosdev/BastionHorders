@@ -758,11 +758,76 @@ def gerar_rts():
     salvar("derrota", reverb(der, 2.8, 0.4, 2500), 0.7)
 
 
+def gerar_guerra():
+    """Spec Ops (armas de fogo) e o elixir."""
+    rng_g = np.random.default_rng(77)
+    # fuzil: estalo seco + estrondo curto + eco
+    for i in range(3):
+        dur = 0.7
+        t = t_(dur)
+        estalo = passa(ruido(dur), "highpass", 1800) * np.exp(-90 * t) * 1.2
+        corpo = passa(ruido(dur), "lowpass", 900 - 120 * i) * np.exp(-22 * t) * 1.3
+        grave = tom(95 + 10 * i, dur, "sin", 50) * np.exp(-18 * t) * 0.8
+        salvar(f"tiro_fuzil_{i+1}", reverb(saturar(mix(estalo, corpo, grave), 2.4), 1.2, 0.3, 3000), 0.8)
+    # fuzil de mira: mais grave e com a cauda longa de quem atira de longe
+    dur = 1.6
+    t = t_(dur)
+    tiro = mix(passa(ruido(dur), "highpass", 1500) * np.exp(-70 * t) * 1.4,
+               passa(ruido(dur), "lowpass", 600) * np.exp(-12 * t) * 1.5,
+               tom(70, dur, "sin", 40) * np.exp(-9 * t))
+    ferrolho = atraso(clang(2600, 0.6, 0.15) * 0.25, 0.55)
+    salvar("tiro_mira", reverb(saturar(mix(tiro, ferrolho), 2.2), 2.0, 0.35, 2500), 0.85)
+    # metralhadora: rajada de 3 tiros curtos
+    raj = np.zeros(int(0.6 * SR))
+    for k in range(3):
+        d = 0.16
+        t = t_(d)
+        b = mix(passa(ruido(d), "highpass", 1400) * np.exp(-110 * t), passa(ruido(d), "lowpass", 800) * np.exp(-35 * t) * 1.2)
+        ini = int(k * 0.075 * SR)
+        raj[ini:ini + len(b)] += b[: len(raj) - ini]
+    salvar("metralhadora", reverb(saturar(raj, 2.6), 0.9, 0.25, 3000), 0.75)
+    # canhão do tanque: estrondo grande e baixo
+    dur = 2.2
+    t = t_(dur)
+    boom = mix(passa(marrom(dur), "lowpass", 140) * env(dur, 0.002, dur, 4.5) * 2.2,
+               passa(ruido(dur), "bandpass", [200, 2200]) * np.exp(-14 * t) * 1.0,
+               tom(55, dur, "sin", 35) * np.exp(-5 * t) * 0.9)
+    salvar("canhao_tanque", reverb(saturar(boom, 2.0), 2.2, 0.35, 1800), 0.9)
+    # míssil: ignição + chiado que se afasta
+    dur = 1.4
+    t = t_(dur)
+    chiado = passa(varredura(ruido(dur), 5000, 1200, "lowpass"), "highpass", 500) * env(dur, 0.01, 1.3, 2) * 0.9
+    ign = passa(ruido(dur), "lowpass", 500) * np.exp(-10 * t) * 1.2
+    salvar("missil", reverb(mix(chiado, ign), 1.2, 0.25), 0.7)
+    # elixir: borbulhar mágico subindo (melhoria) e explosão com brilho
+    dur = 1.3
+    mel = np.zeros(int(dur * SR))
+    for k in range(10):
+        ini = int(k * 0.07 * SR)
+        f = 520 * (2 ** (k / 8))
+        b = tom(f, 0.25, "sin", f * 1.6) * env(0.25, 0.005, 0.25, 4) * 0.5
+        mel[ini:ini + len(b)] += b[: len(mel) - ini]
+    salvar("elixir_melhora", reverb(mix(mel, atraso(sino([1568, 2093, 2637], 0.9, [2, 2.5, 3]) * 0.35, 0.65)), 1.6, 0.4), 0.6)
+    dur = 2.6
+    t = t_(dur)
+    bolhas = np.zeros(int(dur * SR))
+    for k in range(24):
+        ini = int(rng_g.uniform(0.1, 1.6) * SR)
+        d = rng_g.uniform(0.05, 0.14)
+        b = tom(rng_g.uniform(300, 900), d, "sin", rng_g.uniform(900, 1500)) * env(d, 0.004, d, 5) * 0.35
+        bolhas[ini:ini + len(b)] += b[: len(bolhas) - ini]
+    exp = mix(passa(marrom(dur), "lowpass", 160) * env(dur, 0.003, dur, 4) * 2.0,
+              passa(ruido(dur), "lowpass", 2500) * np.exp(-9 * t) * 1.0,
+              varredura(ruido(dur), 4000, 600, "lowpass") * np.exp(-4 * t) * 0.5, bolhas)
+    salvar("elixir_explode", reverb(saturar(exp, 2.0), 2.4, 0.4, 3000), 0.95)
+
+
 def main():
     os.makedirs(RAIZ, exist_ok=True)
     so = set(sys.argv[1:])
     etapas = [("combate", gerar_combate), ("inimigos", gerar_inimigos), ("elementos", gerar_elementos),
-              ("mundo", gerar_mundo), ("passos", gerar_passos), ("ambiente", gerar_ambiente), ("arco", gerar_arco), ("rts", gerar_rts)]
+              ("mundo", gerar_mundo), ("passos", gerar_passos), ("ambiente", gerar_ambiente), ("arco", gerar_arco), ("rts", gerar_rts),
+              ("guerra", gerar_guerra)]
     for nome, f in etapas:
         if so and nome not in so:
             continue

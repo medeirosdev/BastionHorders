@@ -385,7 +385,7 @@ func _marcar_rampa(centro: Vector2i, raio: float) -> void:
 
 func _por_mina(centro: Vector2i, ouro: int) -> void:
 	_limpar_circulo(centro, 3.0)
-	minas_geradas.append([centro, ouro])
+	minas_geradas.append([centro, ouro * Dados.FATOR_OURO_MINAS])
 
 
 static func _anda_sobre(t: int) -> bool:
@@ -570,6 +570,8 @@ static func altura_celula(c: Vector2i) -> float:
 static func topo_celula(c: Vector2i) -> float:
 	if atual == null or not atual.dentro(c):
 		return 0.0
+	if atual.terreno[c.y * atual.largura + c.x] == Terreno.AGUA:
+		return maxf(altura_celula(c), atual.nivel_agua(c) + 0.05)  # cano por cima do rio
 	if atual.terreno[c.y * atual.largura + c.x] != Terreno.ROCHA:
 		return altura_celula(c)
 	var h := 0
