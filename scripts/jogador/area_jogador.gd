@@ -1618,8 +1618,16 @@ func _desenhar_hud() -> void:
 			amb += " · Rios congelados"
 	var cp := Vector2(maxf(lat.position.x * 0.5 + 120 * s, (_r["topo"] as Rect2).end.x + 190 * s), 33 * s)
 	_pilula_tempo(cp, _tempo_txt() + amb + ("   ·   %d FPS" % Engine.get_frames_per_second() if _mostrar_fps else ""))
-	if partida.sobrevivencia and not partida.terminou:
-		_etiqueta_central(Vector2(cp.x, 70 * s), partida.sobrevivencia.texto_hud(), Color("#ff9a8a"))
+	if not partida.terminou:
+		var y_etq := 70.0
+		var horda := partida.sobrevivencia if partida.sobrevivencia else partida.invasao
+		if horda:
+			_etiqueta_central(Vector2(cp.x, y_etq * s), horda.texto_hud(), Color("#ff9a8a"))
+			y_etq += 34.0
+		if partida.regras:
+			var tr := partida.regras.texto_hud(jogador)
+			if tr != "":
+				_etiqueta_central(Vector2(cp.x, y_etq * s), tr, Color("#ffd870"), "etq_regra", Color(0.1, 0.07, 0.02, 0.88))
 	_desenhar_grupos()
 
 	# lateral
@@ -1635,6 +1643,7 @@ func _desenhar_hud() -> void:
 		c.draw_texture_rect(partida.nevoa.textura[jogador.time], mm, false, Color(0.05, 0.06, 0.09, 0.92))
 	_desenhar_moldura_camera(mm)
 	_desenhar_pings(mm)
+	_desenhar_colina(mm)
 	_desenhar_bussola(mm)
 
 	# abas
@@ -1850,11 +1859,26 @@ func _desenhar_pings(mm: Rect2) -> void:
 		camada.draw_circle(centro, 2.5 * escala, Color(cor, minf(1.0, k)))
 
 
-func _etiqueta_central(centro: Vector2, txt: String, cor: Color) -> void:
+## Rei da Colina: a colina no minimapa, pulsando na cor de quem a segura.
+func _desenhar_colina(mm: Rect2) -> void:
+	if partida.regras == null or partida.regras.colina == Vector3.INF:
+		return
+	var p := partida.regras.colina
+	var centro := mm.position + Vector2(p.x / partida.mapa.largura, p.z / partida.mapa.altura) * mm.size
+	var r := Regras.RAIO_COLINA / partida.mapa.largura * mm.size.x
+	var cor := Color("#f4ead8")
+	if partida.regras.dono_colina >= 0:
+		cor = partida.regras._cor_time(partida.regras.dono_colina)
+	var pulso := 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.006)
+	camada.draw_circle(centro, r, Color(cor, 0.25 + 0.2 * pulso))
+	camada.draw_arc(centro, r + 1.5 * escala, 0, TAU, 24, Color(cor, 0.9), 2.0 * escala)
+
+
+func _etiqueta_central(centro: Vector2, txt: String, cor: Color, chave := "etq_central", fundo := Color(0.12, 0.03, 0.05, 0.88)) -> void:
 	var s := escala
 	var larg := _f_forte.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(14 * s)).x + 30 * s
 	var r := Rect2(centro - Vector2(larg * 0.5, 14 * s), Vector2(larg, 28 * s))
-	_caixa(r, "etq_central", Color(0.12, 0.03, 0.05, 0.88), Color(cor, 0.7), 1, 14, 8)
+	_caixa(r, chave, fundo, Color(cor, 0.7), 1, 14, 8)
 	_texto(Vector2(r.position.x, r.position.y + 19 * s), txt, 14, cor, _f_forte, larg, HORIZONTAL_ALIGNMENT_CENTER)
 
 

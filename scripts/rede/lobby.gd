@@ -7,7 +7,7 @@ extends Node
 signal status(texto: String, erro: bool)
 signal comecar(cfg: Dictionary)
 
-const VERSAO := "bastion-0.9"
+const VERSAO := "bastion-1.0"
 
 var anfitriao := false
 var faccao := "humanos"

@@ -5,7 +5,7 @@ extends Control
 ## vitória.
 ##
 ## Configuração vem de Partida.config (preenchida pelo menu):
-##   {"modo": "1v1"|"2v2", "semente": int,
+##   {"modo": "1v1"|"2v2"|"sobrevivencia", "regra": Regras.ORDEM_PVP|ORDEM_PVE, "semente": int,
 ##    "slots": [{"tipo": "humano"|"ia", "dispositivo": -1|0.., "faccao": "...", "dificuldade": 0..2}]}
 
 const BALDE := 6.0
@@ -51,7 +51,9 @@ var _explosoes: Array = []       # bombas de elixir prestes a explodir
 var _t_reliquias := 0.0
 var estatisticas: Estatisticas
 var eventos: Eventos             # null com --sem_eventos
-var sobrevivencia: Sobrevivencia # só no modo Sobrevivência
+var sobrevivencia: Sobrevivencia # só nos modos contra a horda
+var invasao: Sobrevivencia      # Guerra com Hordas: a horda sem dono numa partida entre jogadores
+var regras: Regras              # regra de vitória das partidas entre jogadores
 var ias: Array = []
 var tempo := 0.0
 var pausado := false
@@ -80,6 +82,7 @@ func _ready() -> void:
 			{"tipo": "ia", "faccao": "goblins", "dificuldade": 1}]}
 	dois_contra_dois = config.get("modo", "1v1") == "2v2"
 	var modo_sobrevivencia: bool = config.get("modo", "1v1") == "sobrevivencia"
+	var regra: String = config.get("regra", "ondas" if modo_sobrevivencia else "conquista")
 	var semente: int = config.get("semente", 0)
 	if semente == 0:
 		semente = randi() % 999999 + 1
@@ -105,7 +108,11 @@ func _ready() -> void:
 		jogadores.append(j)
 	_ajustar_cores()
 	if modo_sobrevivencia:
-		sobrevivencia = Sobrevivencia.new(self)
+		sobrevivencia = Sobrevivencia.new(self, regra if Regras.PVE.has(regra) else "ondas")
+	else:
+		regras = Regras.new(self, regra)
+		if regras.regra == "caos":
+			invasao = Sobrevivencia.new(self, "caos")
 
 	var cfg_rede: Dictionary = config.get("rede", {})
 	if not cfg_rede.is_empty() and Rede.ativa():
@@ -117,6 +124,8 @@ func _ready() -> void:
 	_montar_mundo(semente)
 	for j in jogadores:
 		_base_inicial(j)
+	if regras:
+		regras.iniciar()
 	if not OS.get_cmdline_user_args().has("--sem_neutros") and sobrevivencia == null:
 		_criar_acampamentos()
 		if not OS.get_cmdline_user_args().has("--sem_fauna"):
@@ -517,13 +526,23 @@ func _registrar() -> void:
 		a_bordo += b.carga_barco.size()
 	print("   %s · %s%s · barcos %d (a bordo %d) · praga %d · mercador %s · minas %d%s" % [ambiente.nome_estacao(), ambiente.clima,
 		" · GELO" if mapa.congelado else "", barcos.size(), a_bordo, int(eventos.praga) if eventos else 0,
-		"sim" if eventos and eventos.mercador else "não", minas.size(), (" · " + sobrevivencia.texto_hud()) if sobrevivencia else ""])
+		"sim" if eventos and eventos.mercador else "não", minas.size(), _texto_modo_log()])
 	var vp := (areas[0] as AreaJogador).viewport.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	print("   render cpu %.1fms gpu %.1fms | script partida %.1fms unidades %.1fms" % [RenderingServer.viewport_get_measured_render_time_cpu(vp), RenderingServer.viewport_get_measured_render_time_gpu(vp), _prof_partida / 1000.0, Unidade.prof / 1000.0])
 	print("   fps %d  entidades %d  process %.1fms  draw calls %d  primitivas %dk  objetos %d" % [Engine.get_frames_per_second(), unidades.size() + estruturas.size(),
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000, Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
+
+
+func _texto_modo_log() -> String:
+	var t := ""
+	for h in [sobrevivencia, invasao]:
+		if h:
+			t += " · " + (h as Sobrevivencia).texto_hud()
+	if regras and regras.regra != "conquista":
+		t += " · " + regras.texto_hud(jogadores[0])
+	return t
 
 
 func _aplicar_argumentos() -> void:
@@ -546,8 +565,12 @@ func _aplicar_argumentos() -> void:
 		var modo := "2v2" if n == 4 else "1v1"
 		if args.has("sobrevivencia"):
 			modo = "sobrevivencia"
+			if args.has("solo"):
+				slots = slots.slice(0, 1)
 		config = {"modo": modo, "semente": int(args.get("semente", "7")), "slots": slots,
 			"mapa": args.get("mapa", "vale"), "tamanho": args.get("tamanho", "grande"), "qualidade": args.get("qualidade", "media")}
+		if args.has("regra"):
+			config["regra"] = args["regra"]
 	_captura = args.get("captura", "")
 	_t_captura = float(args.get("tempo", "5"))
 	_velocidade = float(args.get("velocidade", "1"))
@@ -652,6 +675,20 @@ func _montar_mundo(semente: int) -> void:
 		mapa.bases[1] = mapa.bases[2]
 		mapa.bases[2] = b1
 		sobrevivencia.configurar_spawns([mapa.bases[2], mapa.bases[3], Vector2i(mapa.largura / 2, 8)])
+	if invasao:
+		# a horda sem dono sai do meio e das beiradas longe das bases
+		var pts: Array = []
+		var meio := Vector2i(mapa.largura / 2, mapa.altura / 2)
+		for c in [meio, Vector2i(meio.x, 8), Vector2i(meio.x, mapa.altura - 9), Vector2i(8, meio.y), Vector2i(mapa.largura - 9, meio.y)]:
+			var longe := true
+			for b in mapa.bases.slice(0, jogadores.size()):
+				if Vector2(c - b).length() < mapa.largura * 0.3:
+					longe = false
+			if longe:
+				pts.append(c)
+		if pts.is_empty():
+			pts.append(meio)
+		invasao.configurar_spawns(pts)
 	var t1 := Time.get_ticks_msec()
 	mundo.add_child(mapa)
 	if not desligar.has("terreno"):
@@ -834,7 +871,7 @@ func _criar_reliquias() -> void:
 ## Bônus das relíquias para cada jogador.
 func recalcular_reliquias() -> void:
 	for j in jogadores:
-		j.mult_ouro = 1.0
+		j.mult_ouro = j.mult_ouro_base
 		j.mult_visao = 1.0
 		j.mult_vel = 1.0
 		for r: Reliquia in reliquias:
@@ -1752,6 +1789,10 @@ func _processo(delta: float) -> void:
 			m.passo_renda(delta)
 	if sobrevivencia:
 		sobrevivencia.processar(delta)
+	if invasao:
+		invasao.processar(delta)
+	if regras:
+		regras.processar(delta)
 	if ambiente:
 		ambiente.processar(delta)
 	for j in jogadores:
@@ -1912,13 +1953,21 @@ func _depois_do_dano(atacante: Entidade, alvo: Entidade, d: float, extra: Dictio
 		var roubo: float = extra.get("roubo", 0.0)
 		if atacante.jogador.faccao == "corrompidos":
 			roubo += 0.15
+		if atacante.has_meta("vampiro"):
+			roubo += float(atacante.get_meta("vampiro"))
 		if roubo > 0.0:
 			atacante.curar(d * roubo)
 
 
 func ao_morrer(e: Entidade, atacante: Entidade) -> void:
 	var j := e.jogador
+	if regras:
+		regras.ao_morrer(e, atacante)
 	if e is Unidade:
+		if sobrevivencia:
+			sobrevivencia.ao_morrer(e as Unidade)
+		if invasao:
+			invasao.ao_morrer(e as Unidade)
 		unidades.erase(e)
 		if j:
 			j.unidades.erase(e)
@@ -1998,14 +2047,14 @@ func _checar_eliminacoes() -> void:
 			if e.vivo and e.info["categoria"] != "barreira":
 				tem = true
 				break
-		if not tem:
+		if not tem or (regras and regras.perdeu(j)):
 			j.eliminado = true
 			for u: Unidade in j.unidades.duplicate():
 				u.morrer(null)
 			for e: Estrutura in j.estruturas.duplicate():
 				e.morrer(null)
 			for o in jogadores:
-				o.avisar("%s foi eliminado!" % j.nome, j.cor)
+				o.avisar(regras.texto_eliminado(j) if regras else "%s foi eliminado!" % j.nome, j.cor)
 	if sobrevivencia:
 		if jogadores.all(func(j: Jogador) -> bool: return j.eliminado):
 			_fim_de_jogo(1)
@@ -2018,6 +2067,12 @@ func _checar_eliminacoes() -> void:
 		if vivos == 0:
 			_fim_de_jogo(1 - t)
 			return
+
+
+## Fim pela regra do modo (colina, corrida do ouro, blitz, vitória contra a horda).
+func encerrar(time_vencedor: int) -> void:
+	if not terminou:
+		_fim_de_jogo(time_vencedor)
 
 
 func vitoria_por_abandono(time_vencedor: int) -> void:
@@ -2055,8 +2110,12 @@ func _fim_de_jogo(time_vencedor: int) -> void:
 	if estatisticas:
 		estatisticas.fim(time_vencedor)
 	if sobrevivencia:
-		sobrevivencia.recorde = Conquistas.registrar_ondas(sobrevivencia.vencidas)
-		print("SOBREVIVÊNCIA: %d ondas vencidas (onda %d)" % [sobrevivencia.vencidas, sobrevivencia.onda])
+		var sv := sobrevivencia
+		sv.recorde = Conquistas.registrar_recorde(sv.variante, sv.valor_recorde())
+		print("SOBREVIVÊNCIA (%s): %d ondas vencidas (onda %d) · chefes %d · abates %d · %.0f s aguentados%s" % [sv.variante,
+			sv.vencidas, sv.onda, sv.chefes_mortos, sv.abates, sv.tempo_aguentado(), " · VITÓRIA" if sv.venceu else ""])
+	if regras and regras.regra != "conquista":
+		print("REGRA %s: pontos %s%s" % [regras.regra, str(regras.pontos), (" · " + regras.motivo) if regras.motivo != "" else ""])
 	_fim = TelaFim.criar(self, time_vencedor)
 	add_child(_fim)
 	var humano_venceu := false

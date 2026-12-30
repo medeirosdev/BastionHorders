@@ -160,6 +160,7 @@ static func malha(nome: String) -> ArrayMesh:
 		"livro": m = _livro().construir(true)
 		"pepita": m = _bola(1.1, Color("#ffd23f"), 1.4, 0.2).construir(true)
 		"pedestal": m = _pedestal().construir(false)
+		"marco_colina": m = _marco_colina().construir(false)
 		"gema_ouro": m = _gema(Color("#ffd23f")).construir(true)
 		"gema_visao": m = _gema(Color("#8fe3ff")).construir(true)
 		"gema_velocidade": m = _gema(Color("#9aff8a")).construir(true)
@@ -197,6 +198,41 @@ static func _pedestal() -> VoxelBuilder:
 	v.caixa(Vector3i(-5, 8, -5), Vector3i(4, 8, 4), pedra.lightened(0.1))
 	for c in [Vector3i(-6, 2, -6), Vector3i(5, 2, -6), Vector3i(-6, 2, 5), Vector3i(5, 2, 5)]:
 		v.caixa(c, c + Vector3i(0, 3, 0), Color("#d4a94a"), 0.4, 0.3)
+	return v
+
+
+## Rei da Colina: altar com braseiro no meio e um círculo de menires.
+static func _marco_colina() -> VoxelBuilder:
+	var v := VoxelBuilder.new(0.1)
+	var pedra := Color("#b4ad9f")
+	var escura := Color("#7c776e")
+	# degraus do altar
+	v.caixa(Vector3i(-11, 0, -11), Vector3i(10, 1, 10), escura)
+	v.caixa(Vector3i(-8, 2, -8), Vector3i(7, 3, 7), pedra.darkened(0.08))
+	v.caixa(Vector3i(-5, 4, -5), Vector3i(4, 9, 4), pedra)
+	# braseiro: tigela de ferro com brasas
+	v.caixa(Vector3i(-6, 10, -6), Vector3i(5, 11, 5), Color("#3a3633"))
+	v.caixa(Vector3i(-6, 12, -6), Vector3i(5, 13, 5), Color("#4a4440"))
+	v.esvaziar(Vector3i(-5, 12, -5), Vector3i(4, 13, 4))
+	v.caixa(Vector3i(-5, 12, -5), Vector3i(4, 12, 4), Color("#ff8a3a"), 1.2, 0.4)
+	for k in 9:
+		var a := TAU * float(k) / 9.0
+		v.por(Vector3i(roundi(cos(a) * 3.0), 13, roundi(sin(a) * 3.0)), Color("#ffc060"), 1.3, 0.4)
+	# ouro nas quinas do altar
+	for c in [Vector3i(-5, 4, -5), Vector3i(4, 4, -5), Vector3i(-5, 4, 4), Vector3i(4, 4, 4)]:
+		v.caixa(c, c + Vector3i(0, 5, 0), Color("#d4a94a"), 0.35, 0.3)
+	# menires em volta (inclinados de leve, com musgo no pé)
+	for k in 8:
+		var a := TAU * float(k) / 8.0 + 0.2
+		var cx := roundi(cos(a) * 52.0)
+		var cz := roundi(sin(a) * 52.0)
+		var alto := 13 + (k * 5) % 7
+		for y in alto:
+			var w := 3 if y < alto - 3 else 2
+			var dx := (y / 6) * (1 if k % 2 == 0 else -1)
+			v.caixa(Vector3i(cx - w + dx, y, cz - 2), Vector3i(cx + w - 1 + dx, y, cz + 1), pedra.darkened(0.04 * float(k % 3)))
+		v.caixa(Vector3i(cx - 4, 0, cz - 3), Vector3i(cx + 3, 0, cz + 2), Color("#5a7a3a"))
+		v.caixa(Vector3i(cx - 1, alto / 2, cz - 3), Vector3i(cx, alto / 2 + 1, cz - 3), Color("#7ad0ff"), 0.9, 0.3)
 	return v
 
 

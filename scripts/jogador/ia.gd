@@ -571,7 +571,7 @@ func _exercito() -> void:
 	var pop_exercito := 0
 	for u: Unidade in j.unidades:
 		if u.vivo and not u.eh_coletor() and u.guarnicao == null and u.a_bordo == null and not u.barco \
-				and u.ordem != Unidade.Ordem.EMBARCAR:
+				and u.ordem != Unidade.Ordem.EMBARCAR and not u.has_meta("rei"):
 			soldados.append(u)
 			pop_exercito += int(u.info["pop"])
 	# arqueiros sobem nas torres/muralhas vazias
@@ -650,7 +650,9 @@ func _exercito() -> void:
 		if vivos < 3:
 			_atacando = false
 		return
-	if pop_exercito >= _tamanho_onda or (_t_onda <= 0.0 and pop_exercito >= 6):
+	var colina := partida.regras.ponto_ia() if partida.regras else Vector3.INF
+	var limiar := _tamanho_onda if colina == Vector3.INF else maxi(_tamanho_onda, 40)
+	if pop_exercito >= limiar or (_t_onda <= 0.0 and pop_exercito >= 6 and colina == Vector3.INF):
 		var alvo := _alvo_ataque()
 		if alvo == null:
 			return
@@ -660,6 +662,11 @@ func _exercito() -> void:
 		partida.cmd(j, ["formacao", partida.nids(soldados), 1 if randf() < 0.6 else 3])
 		for u: Unidade in soldados:
 			partida.cmd(j, ["ir", [u.nid], alvo.global_position, true])
+	elif colina != Vector3.INF:
+		# Rei da Colina: o exército fica na colina (e briga por ela)
+		for u: Unidade in soldados:
+			if u.ordem == Unidade.Ordem.PARADO and Vector2(u.global_position.x - colina.x, u.global_position.z - colina.z).length() > Regras.RAIO_COLINA * 0.7:
+				partida.cmd(j, ["ir", [u.nid], colina + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3)), true])
 	else:
 		# junta o exército na frente da base
 		var f := j.fortaleza()
@@ -698,10 +705,31 @@ func _alvo_ataque() -> Entidade:
 	var de := f.global_position if f else Vector3.ZERO
 	var melhor: Entidade = null
 	var melhor_d := INF
+	var regra := partida.regras.regra if partida.regras else ""
+	if regra == "regicidio":
+		# o rei inimigo, se der para chegar perto dele
+		for k in partida.regras.reis:
+			var rei = partida.regras.reis[k]
+			if is_instance_valid(rei) and (rei as Unidade).vivo and (rei as Unidade).inimigo_de(j.time) and not (rei as Unidade).escondida():
+				var d0 := (rei as Unidade).global_position.distance_to(de)
+				if d0 < melhor_d:
+					melhor_d = d0
+					melhor = rei
+		if melhor:
+			return melhor
 	for e: Estrutura in partida.estruturas:
-		if e.vivo and e.inimigo_de(j.time) and e.info["categoria"] != "barreira":
+		if e.vivo and e.inimigo_de(j.time) and e.info["categoria"] != "barreira" \
+				and (regra != "fortaleza" or e.tipo == "fortaleza"):
 			var d := e.global_position.distance_to(de)
 			if d < melhor_d:
 				melhor_d = d
 				melhor = e
+	if melhor == null and regra == "fortaleza":
+		# sem fortaleza inimiga à vista: qualquer prédio
+		for e: Estrutura in partida.estruturas:
+			if e.vivo and e.inimigo_de(j.time) and e.info["categoria"] != "barreira":
+				var d2 := e.global_position.distance_to(de)
+				if d2 < melhor_d:
+					melhor_d = d2
+					melhor = e
 	return melhor

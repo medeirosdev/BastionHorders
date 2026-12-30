@@ -28,6 +28,7 @@ var abates := 0
 var _t_msg_ataque := -100.0
 ## Bônus das relíquias capturadas.
 var mult_ouro := 1.0
+var mult_ouro_base := 1.0  # Blitz: renda maior a partida toda
 var mult_visao := 1.0
 var mult_vel := 1.0
 var _resto_ouro := 0.0

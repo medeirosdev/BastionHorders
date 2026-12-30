@@ -138,10 +138,30 @@ static func criar(partida: Partida, time_vencedor: int) -> Control:
 	var cor := Color.WHITE
 	if partida.sobrevivencia:
 		var sv := partida.sobrevivencia
-		_titulo(v, "A horda venceu", Color("#ff8a8a"))
-		var sub0 := _sub(v, "Vocês resistiram a %d onda%s em %s%s" % [sv.vencidas, "s" if sv.vencidas != 1 else "",
-			_tempo(partida.tempo), "  ·  novo recorde!" if sv.recorde else "  ·  recorde: %d" % Conquistas.recorde_ondas()])
-		sub0.add_theme_color_override("font_color", Color("#ffd870") if sv.recorde else Color("#b8bcc8"))
+		var nome_modo: String = Regras.PVE.get(sv.variante, {}).get("nome", "Sobrevivência")
+		var rec := "  ·  novo recorde!" if sv.recorde else "  ·  " + Conquistas.texto_recorde(sv.variante).to_lower()
+		var linha := ""
+		if sv.venceu:
+			_titulo(v, "A horda foi vencida!", Color("#ffd870"))
+			if sv.variante == "chefes":
+				linha = "%s: os oito chefes caíram em %s" % [nome_modo, _tempo(partida.tempo)]
+			else:
+				linha = "%s: %d ondas vencidas em %s" % [nome_modo, sv.vencidas, _tempo(partida.tempo)]
+			rec = "  ·  %d abates" % sv.abates
+		else:
+			_titulo(v, "A horda venceu", Color("#ff8a8a"))
+			match sv.variante:
+				"infinito":
+					var t := int(sv.tempo_aguentado())
+					linha = "%s: vocês aguentaram %d:%02d  ·  %d abates  ·  %d marés" % [nome_modo, t / 60, t % 60, sv.abates, sv.onda]
+					if not sv.mutadores.is_empty():
+						linha += "  ·  " + sv.nomes_mutadores()
+				"chefes":
+					linha = "%s: %d de 8 chefes derrotados em %s" % [nome_modo, sv.chefes_mortos, _tempo(partida.tempo)]
+				_:
+					linha = "%s: vocês resistiram a %d onda%s em %s" % [nome_modo, sv.vencidas, "s" if sv.vencidas != 1 else "", _tempo(partida.tempo)]
+		var sub0 := _sub(v, linha + rec)
+		sub0.add_theme_color_override("font_color", Color("#ffd870") if sv.recorde or sv.venceu else Color("#b8bcc8"))
 	else:
 		var nomes: Array[String] = []
 		for j in partida.jogadores:
@@ -149,7 +169,12 @@ static func criar(partida: Partida, time_vencedor: int) -> Control:
 				nomes.append(j.nome)
 				cor = j.cor
 		_titulo(v, "Vitória: " + " e ".join(nomes), cor.lightened(0.3))
-		_sub(v, "Partida de %s  ·  %s" % [_tempo(partida.tempo), Mapa.TIPOS.get(partida.mapa.tipo, {}).get("nome", "")])
+		var modo_txt := ""
+		if partida.regras and partida.regras.regra != "conquista":
+			modo_txt = "  ·  " + Regras.nome(partida.regras.regra)
+			if partida.regras.motivo != "":
+				modo_txt += ": " + partida.regras.motivo
+		_sub(v, "Partida de %s  ·  %s%s" % [_tempo(partida.tempo), Mapa.TIPOS.get(partida.mapa.tipo, {}).get("nome", ""), modo_txt])
 
 	# placar com estandarte
 	var grade := GridContainer.new()

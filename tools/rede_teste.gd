@@ -13,7 +13,8 @@ func _ready() -> void:
 	lobby.faccao = args.get("faccao", "humanos")
 	lobby.qualidade = "baixa"
 	lobby.cfg_base = {"semente": int(args.get("semente", "11")), "mapa": args.get("mapa", "rio"),
-		"tamanho": args.get("tamanho", "normal"), "rede_ia": args.has("rede_ia"), "nevoa": not args.has("sem_nevoa")}
+		"tamanho": args.get("tamanho", "normal"), "rede_ia": args.has("rede_ia"), "nevoa": not args.has("sem_nevoa"),
+		"regra": args.get("regra", "conquista")}
 	lobby.status.connect(func(t: String, _e: bool) -> void: print("lobby: ", t))
 	lobby.comecar.connect(func(cfg: Dictionary) -> void:
 		Partida.config = cfg

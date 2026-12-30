@@ -12,6 +12,8 @@ const TINTA := Color("#d8dde6")
 const TINTA_FRACA := Color("#8a94a6")
 
 static var _modo := "1v1"
+static var _regra_pvp := "conquista"
+static var _regra_pve := "ondas"
 static var _slots: Array = []
 static var _mapa := "aleatorio"
 static var _semente := -1
@@ -29,6 +31,8 @@ var _b1v1: Button
 var _b2v2: Button
 var _bonline: Button
 var _bsobre: Button
+var _bregra: Button
+var _desc_regra: Label
 var _sobreposicao: Control
 var _lobby: Lobby
 var _status_rede: Label
@@ -79,12 +83,21 @@ func _ready() -> void:
 	_refazer_diorama()
 	Som.musica(false)
 	_entrada()
-	# teste: --captura=arquivo.png --tempo=s salva a tela e sai; --abrir=perfil|conquistas
+	# teste: --captura=arquivo.png --tempo=s salva a tela e sai; --abrir=perfil|conquistas;
+	# --menu_modo=sobrevivencia --menu_regra=infinito (com o segundo slot vazio)
 	for a in OS.get_cmdline_user_args():
 		if a == "--abrir=perfil":
 			_abrir_perfil()
 		elif a == "--abrir=conquistas":
 			_abrir_conquistas()
+		elif a.begins_with("--menu_modo="):
+			_definir_modo(a.trim_prefix("--menu_modo="), false)
+		elif a.begins_with("--menu_regra="):
+			_regra_pve = a.trim_prefix("--menu_regra=")
+			_slots[1]["tipo"] = "vazio"
+			_slots[1]["dispositivo"] = -3
+			_atualizar_regra()
+			_montar_slots()
 		if a.begins_with("--captura="):
 			var arq := a.trim_prefix("--captura=")
 			var espera := 3.0
@@ -402,12 +415,27 @@ func _montar_interface() -> void:
 	_b2v2 = _botao("2 contra 2", func() -> void: _definir_modo("2v2"))
 	_bonline = _botao("Online 1 contra 1", func() -> void: _definir_modo("online"))
 	_bonline.tooltip_text = "Contra um amigo em outro computador (rede local ou internet, porta %d)" % Rede.PORTA
-	_bsobre = _botao("Sobrevivência", func() -> void: _definir_modo("sobrevivencia"))
-	_bsobre.tooltip_text = "Dois jogadores (ou você e a IA) defendem juntos contra ondas da horda. Chefe a cada 10 ondas."
+	_bsobre = _botao("Contra a Horda", func() -> void: _definir_modo("sobrevivencia"))
+	_bsobre.tooltip_text = "Sozinho ou em dupla (com outra pessoa ou a IA), contra a horda: Sobrevivência, Hordas Infinitas, Resistência e Caçada aos Chefes."
 	for b: Button in [_b1v1, _b2v2, _bsobre, _bonline]:
 		b.custom_minimum_size = Vector2(186, 46)
 		modos.add_child(b)
 	pv.add_child(modos)
+	var lr := HBoxContainer.new()
+	lr.add_theme_constant_override("separation", 14)
+	_bregra = _botao("", _ciclar_regra)
+	_bregra.custom_minimum_size = Vector2(330, 46)
+	_bregra.add_theme_color_override("font_color", Color("#ffe2a0"))
+	lr.add_child(_bregra)
+	_desc_regra = Label.new()
+	_desc_regra.add_theme_font_size_override("font_size", 15)
+	_desc_regra.add_theme_color_override("font_color", Color("#c8c0ac"))
+	_desc_regra.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_desc_regra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_desc_regra.custom_minimum_size = Vector2(0, 46)
+	_desc_regra.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lr.add_child(_desc_regra)
+	pv.add_child(lr)
 
 	pv.add_child(_espaco(4))
 	pv.add_child(_cabecalho("CAMPO DE BATALHA"))
@@ -648,9 +676,39 @@ func _definir_modo(m: String, refazer := true) -> void:
 	_comecar.visible = m != "online"
 	if m != "online" and _lobby:
 		_lobby.cancelar()
+	if m != "sobrevivencia":
+		for sl: Dictionary in _slots:
+			if sl["tipo"] == "vazio":
+				sl["tipo"] = "ia"
+				sl["dispositivo"] = -2
+	_atualizar_regra()
 	_montar_slots()
 	if refazer and mudou:
 		_transicao(_refazer_diorama)
+
+
+func _regra() -> String:
+	return _regra_pve if _modo == "sobrevivencia" else _regra_pvp
+
+
+func _ciclar_regra() -> void:
+	if _modo == "sobrevivencia":
+		_regra_pve = Regras.ORDEM_PVE[(Regras.ORDEM_PVE.find(_regra_pve) + 1) % Regras.ORDEM_PVE.size()]
+	else:
+		_regra_pvp = Regras.ORDEM_PVP[(Regras.ORDEM_PVP.find(_regra_pvp) + 1) % Regras.ORDEM_PVP.size()]
+	_atualizar_regra()
+	if _modo == "sobrevivencia":
+		_refazer_mantendo_foco()
+
+
+func _atualizar_regra() -> void:
+	if _bregra == null:
+		return
+	var r := _regra()
+	var info: Dictionary = Regras.PVE[r] if _modo == "sobrevivencia" else Regras.PVP[r]
+	_bregra.text = "◀  %s  ▶" % info["nome"]
+	_desc_regra.text = info["desc"]
+	_bregra.tooltip_text = "Troca a regra da partida"
 
 
 func _ciclar_mapa() -> void:
@@ -704,7 +762,8 @@ func _cor_slot(i: int) -> Color:
 	return Dados.CORES[i]
 
 
-func _opcoes_controle() -> Array:
+## `i`: o slot (contra a horda, o segundo pode ficar vazio: joga-se sozinho).
+func _opcoes_controle(i := -1) -> Array:
 	var ops: Array = [
 		{"txt": "IA Normal", "tipo": "ia", "dispositivo": -2, "dificuldade": 1},
 		{"txt": "IA Difícil", "tipo": "ia", "dispositivo": -2, "dificuldade": 2},
@@ -713,12 +772,14 @@ func _opcoes_controle() -> Array:
 	]
 	for d in Input.get_connected_joypads():
 		ops.append({"txt": "Controle %d" % (d + 1), "tipo": "humano", "dispositivo": d, "dificuldade": 1})
+	if _modo == "sobrevivencia" and i == 1:
+		ops.append({"txt": "Ninguém (sozinho)", "tipo": "vazio", "dispositivo": -3, "dificuldade": 1})
 	return ops
 
 
-func _txt_controle(s: Dictionary) -> String:
-	for o in _opcoes_controle():
-		if o["tipo"] == s["tipo"] and o["dispositivo"] == s["dispositivo"] and (o["tipo"] == "humano" or o["dificuldade"] == s.get("dificuldade", 1)):
+func _txt_controle(s: Dictionary, i := -1) -> String:
+	for o in _opcoes_controle(i):
+		if o["tipo"] == s["tipo"] and o["dispositivo"] == s["dispositivo"] and (o["tipo"] != "ia" or o["dificuldade"] == s.get("dificuldade", 1)):
 			return o["txt"]
 	return "IA Normal"
 
@@ -762,7 +823,7 @@ func _montar_slots() -> void:
 		nome.add_theme_font_size_override("font_size", 16)
 		nome.add_theme_color_override("font_color", cor_slot.lightened(0.35))
 		linha.add_child(nome)
-		var bc := _botao("◀  %s  ▶" % _txt_controle(s), func() -> void: _ciclar_controle(i))
+		var bc := _botao("◀  %s  ▶" % _txt_controle(s, i), func() -> void: _ciclar_controle(i))
 		bc.custom_minimum_size = Vector2(250, 44)
 		linha.add_child(bc)
 		var bf := _botao("◀  %s  ▶" % fac["nome"], func() -> void: _ciclar_faccao(i))
@@ -777,12 +838,16 @@ func _montar_slots() -> void:
 		desc.add_theme_font_size_override("font_size", 14)
 		desc.add_theme_color_override("font_color", TINTA_FRACA)
 		v.add_child(desc)
+		if s["tipo"] == "vazio":
+			cartao.modulate = Color(1, 1, 1, 0.5)
+			bf.disabled = true
+			desc.text = "Vaga livre: você defende sozinho (a horda vem um pouco menor)."
 		_lista.add_child(cartao)
 		if foco_inicial == null:
 			foco_inicial = bc
 	if _modo == "sobrevivencia":
 		var info := Label.new()
-		info.text = "A horda vem do norte em ondas cada vez maiores (um chefe a cada 10). Recorde: %d ondas." % Conquistas.recorde_ondas()
+		info.text = "%s  ·  %s." % [Regras.PVE[_regra_pve]["nome"], Conquistas.texto_recorde(_regra_pve)]
 		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info.add_theme_font_size_override("font_size", 15)
 		info.add_theme_color_override("font_color", Color("#ff9a8a"))
@@ -860,7 +925,7 @@ func _hospedar() -> void:
 	_lobby.faccao = _slots[0]["faccao"]
 	_lobby.qualidade = _qualidade
 	_lobby.perfil = Perfil.dados()
-	_lobby.cfg_base = {"semente": _semente if _semente > 0 else 1, "mapa": _tipo_resolvido(), "tamanho": _tamanho}
+	_lobby.cfg_base = {"semente": _semente if _semente > 0 else 1, "mapa": _tipo_resolvido(), "tamanho": _tamanho, "regra": _regra_pvp}
 	_lobby.hospedar(Rede.PORTA)
 
 
@@ -889,11 +954,11 @@ func _comecar_online(cfg: Dictionary) -> void:
 
 
 func _ciclar_controle(i: int) -> void:
-	var ops := _opcoes_controle()
+	var ops := _opcoes_controle(i)
 	var atual := 0
 	for k in ops.size():
 		var o: Dictionary = ops[k]
-		if o["txt"] == _txt_controle(_slots[i]):
+		if o["txt"] == _txt_controle(_slots[i], i):
 			atual = k
 	var o: Dictionary = ops[(atual + 1) % ops.size()]
 	_slots[i]["tipo"] = o["tipo"]
@@ -942,11 +1007,13 @@ func _comecar_partida() -> void:
 			usados[s["dispositivo"]] = true
 	var slots: Array = []
 	for i in _n():
+		if _slots[i]["tipo"] == "vazio":
+			continue
 		var sl: Dictionary = _slots[i].duplicate()
 		if sl["tipo"] == "humano" and sl["dispositivo"] == -1:
 			sl["perfil"] = Perfil.dados()
 		slots.append(sl)
-	Partida.config = {"modo": _modo, "semente": _semente, "slots": slots, "mapa": _tipo_resolvido(),
+	Partida.config = {"modo": _modo, "regra": _regra(), "semente": _semente, "slots": slots, "mapa": _tipo_resolvido(),
 		"tamanho": _tamanho, "qualidade": _qualidade}
 	var tw := create_tween()
 	tw.tween_property(_cortina, "color:a", 1.0, 0.5)
@@ -1062,17 +1129,20 @@ func _abrir_perfil() -> void:
 func _abrir_conquistas() -> void:
 	var v := _nova_sobreposicao("Conquistas  ·  %d / %d" % [Conquistas.feitas(), Conquistas.LISTA.size()])
 	var rec := Label.new()
-	rec.text = "Recorde na Sobrevivência: %d ondas" % Conquistas.recorde_ondas()
+	var partes: Array[String] = []
+	for k in Regras.ORDEM_PVE:
+		partes.append("%s — %s" % [Regras.PVE[k]["nome"], Conquistas.texto_recorde(k).trim_prefix("Recorde: ")])
+	rec.text = "Recordes:  " + "   ·   ".join(partes)
 	rec.add_theme_color_override("font_color", Color("#ff9a8a"))
 	v.add_child(rec)
 	var g := GridContainer.new()
-	g.columns = 3
+	g.columns = 4
 	g.add_theme_constant_override("h_separation", 10)
-	g.add_theme_constant_override("v_separation", 8)
+	g.add_theme_constant_override("v_separation", 6)
 	for c: Array in Conquistas.LISTA:
 		var feita := Conquistas.tem(c[0])
 		var selo := TelaFim._selo(c[1], c[2] + ("  (%s)" % Conquistas.data(c[0]) if feita else ""), feita)
-		selo.custom_minimum_size = Vector2(330, 0)
+		selo.custom_minimum_size = Vector2(300, 0)
 		g.add_child(selo)
 	v.add_child(g)
 	var ok := _botao("Voltar", _fechar_sobreposicao)

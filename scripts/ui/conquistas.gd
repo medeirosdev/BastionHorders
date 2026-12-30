@@ -28,6 +28,16 @@ const LISTA := [
 	["ondas_10", "Resistência", "Sobreviva a 10 ondas da horda."],
 	["ondas_25", "Inquebrável", "Sobreviva a 25 ondas da horda."],
 	["chefe", "Mata-Chefe", "Derrote um chefe da horda."],
+	["infinito_10", "Muralha Viva", "Aguente 10 minutos nas Hordas Infinitas."],
+	["infinito_25", "Eterno", "Aguente 25 minutos nas Hordas Infinitas."],
+	["resistencia", "Vinte Ondas", "Vença o modo Resistência."],
+	["cacador", "Caçador de Chefes", "Derrote os oito chefes da Caçada aos Chefes."],
+	["modo_fortaleza", "Aríete", "Vença um Cerco ao Castelo."],
+	["modo_regicidio", "Regicida", "Vença uma partida de Regicídio."],
+	["modo_colina", "Rei da Colina", "Vença segurando a colina por 3 minutos."],
+	["modo_ouro", "Febre do Ouro", "Vença a Corrida do Ouro."],
+	["modo_blitz", "Relâmpago de Guerra", "Vença uma Blitz."],
+	["modo_caos", "Olho do Furacão", "Vença uma Guerra com Hordas."],
 ]
 
 static var _cfg: ConfigFile
@@ -90,15 +100,34 @@ static func feitas() -> int:
 
 
 static func recorde_ondas() -> int:
-	_carregar()
-	return int(_cfg.get_value("recordes", "ondas", 0))
+	return recorde("ondas")
 
 
-## Guarda o recorde de ondas; true se bateu o anterior.
-static func registrar_ondas(n: int) -> bool:
+## Recorde de um modo contra a horda: ondas (ondas, resistência), chefes
+## derrotados (chefes) ou segundos aguentados (infinito).
+static func recorde(chave: String) -> int:
 	_carregar()
-	if n <= recorde_ondas():
+	return int(_cfg.get_value("recordes", chave, 0))
+
+
+## Guarda o recorde; true se bateu o anterior.
+static func registrar_recorde(chave: String, n: int) -> bool:
+	_carregar()
+	if n <= recorde(chave):
 		return false
-	_cfg.set_value("recordes", "ondas", n)
+	_cfg.set_value("recordes", chave, n)
 	_cfg.save(_arquivo())
 	return true
+
+
+static func registrar_ondas(n: int) -> bool:
+	return registrar_recorde("ondas", n)
+
+
+## Recorde para mostrar no menu (texto).
+static func texto_recorde(variante: String) -> String:
+	var r := recorde(variante)
+	match variante:
+		"infinito": return "Recorde: %d:%02d" % [r / 60, r % 60]
+		"chefes": return "Recorde: %d de 8 chefes" % r
+	return "Recorde: %d onda%s" % [r, "s" if r != 1 else ""]

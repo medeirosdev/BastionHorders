@@ -119,6 +119,8 @@ func fim(time_vencedor: int) -> void:
 			continue
 		marcar(j, "primeira_vitoria")
 		marcar(j, "vitoria_" + j.faccao)
+		if partida.regras and partida.regras.regra != "conquista":
+			marcar(j, "modo_" + partida.regras.regra)
 		if partida.tempo < 12.0 * 60.0:
 			marcar(j, "relampago")
 		if float(forte_min.get(j.idx, 0.0)) >= 0.5:

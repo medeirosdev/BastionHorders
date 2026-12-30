@@ -223,14 +223,37 @@ hangar de mísseis e hospital de campanha.
 
 **Progressão**
 - **Tela pós-partida** com placar, gráficos de exército e de ouro ao longo do tempo, a unidade mais letal de cada um e o herói da partida.
-- **25 conquistas**, como vencer com cada facção, vencer em menos de 12 minutos, desembarcar de barco, andar sobre o rio congelado e derrotar um chefe da horda.
+- **34 conquistas**, como vencer com cada facção, vencer em menos de 12 minutos, desembarcar de barco, andar sobre o rio congelado e derrotar um chefe da horda.
 - **Perfil**: nome, cor e estandarte (fundo e emblema). O estandarte aparece na barra de cima, na sua Fortaleza e no placar, e vai junto para a partida online.
 
 ## Modos de jogo
 
 - **1 contra 1** e **2 contra 2**, contra a IA (fácil, normal ou difícil) ou contra amigos no mesmo computador. Cada jogador humano ganha um pedaço da tela, com teclado e mouse ou controle.
-- **Sobrevivência cooperativa**: dois jogadores (ou você e a IA) defendem juntos contra ondas cada vez maiores, que vêm do norte. A cada 10 ondas chega um **chefe**. Vencer uma onda dá ouro, e o recorde fica salvo.
 - **Online 1 contra 1**, contra um amigo em outro computador (detalhes abaixo).
+- **Contra a Horda**, sozinho ou em dupla (com outra pessoa ou com a IA).
+
+Nas partidas entre jogadores dá para escolher a **regra**. Ela vale também no online:
+
+| Regra | Como se vence |
+|---|---|
+| **Conquista** | Destruindo todos os prédios do inimigo (o modo clássico) |
+| **Cerco ao Castelo** | Derrubando todas as Fortalezas inimigas. Sem elas, o reino inteiro cai |
+| **Regicídio** | Matando o rei inimigo. Cada lado começa com o herói coroado, com 2,5× de vida |
+| **Rei da Colina** | Segurando sozinho, por 3 minutos somados, a colina do centro do mapa (um altar com menires que fica da cor de quem a domina) |
+| **Corrida do Ouro** | Sendo o primeiro time a coletar 20 000 de ouro |
+| **Blitz** | Tendo mais pontos ao fim de 15 minutos (abates e prédios derrubados). Começa com ouro extra e renda +50%. Empate vai para a morte súbita |
+| **Guerra com Hordas** | Como na Conquista, mas a cada 2 minutos uma horda sem dono sai do centro e ataca quem estiver mais perto |
+
+Contra a horda, há quatro modos. Cada um guarda o seu recorde:
+
+| Modo | Como funciona |
+|---|---|
+| **Sobrevivência** | Ondas cada vez maiores vindas do norte, com um chefe a cada 10 ondas. O placar é a última onda vencida |
+| **Hordas Infinitas** | A horda nunca para: chegam grupos cada vez maiores e mais frequentes, há uma maré a cada 2:30 e um chefe a cada 5 minutos. A cada 3:30 entra um **mutador** novo (velozes, blindados, alados, furiosos, enxame, pesados, vampiros). Cada minuto aguentado dá ouro. O placar é o tempo aguentado |
+| **Resistência** | 20 ondas mais duras. Vencer a vigésima é vitória |
+| **Caçada aos Chefes** | Toda onda traz o chefe de uma facção. Derrotar os oito é vitória |
+
+Quem joga sozinho enfrenta uma horda 30% menor.
 
 ### Como jogar online
 
@@ -287,7 +310,9 @@ Outras opções úteis nos testes:
 
 | Opção | O que faz |
 |---|---|
-| `--sobrevivencia` · `--onda=N` | Modo Sobrevivência, começando na onda N |
+| `--sobrevivencia` · `--onda=N` · `--solo` | Contra a horda, começando na onda N · com um defensor só |
+| `--regra=colina\|regicidio\|fortaleza\|ouro\|blitz\|caos` | Regra da partida entre jogadores |
+| `--regra=ondas\|infinito\|resistencia\|chefes` | Modo contra a horda (junto com `--sobrevivencia`) |
 | `--estacao=inverno` · `--estacao=inverno+` | Começa no inverno (com `+`, já com o rio congelado) |
 | `--evento=meteoro\|praga\|mercador` · `--sem_eventos` | Dispara o evento aos 5 s · desliga os eventos |
 | `--cenario=barcos` | Monta uma doca com um barco cheio e manda desembarcar |
@@ -306,7 +331,7 @@ CENA=res://tools/rede_teste.tscn tools/teste.sh -- --papel=cliente --rede_ia --l
 scenes/          menu e cena da partida
 scripts/
   dados/         unidades, estruturas, facções, habilidades e poderes (tudo em dados.gd)
-  partida/       laço da partida em passo fixo, comandos, habilidades
+  partida/       laço da partida em passo fixo, comandos, habilidades, regras dos modos e a horda
   entidades/     unidade, estrutura, projétil, mina, civis, efeitos
   jogador/       jogador, interface (área de tela), IA
   mundo/         mapa em voxel, navegação, névoa, ambiente (dia/noite/clima), relíquias, pontes, vulcão, fauna
