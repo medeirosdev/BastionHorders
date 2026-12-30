@@ -35,6 +35,7 @@ static var nome := ""
 static var cor_i := 0
 static var fundo_i := 0
 static var emblema_i := 0
+static var tutorial_feito := false
 static var _carregado := false
 static var _cache: Dictionary = {}
 
@@ -49,6 +50,7 @@ static func carregar() -> void:
 		cor_i = clampi(int(cfg.get_value("perfil", "cor", 0)), 0, CORES.size() - 1)
 		fundo_i = clampi(int(cfg.get_value("perfil", "fundo", 0)), 0, FUNDOS.size() - 1)
 		emblema_i = clampi(int(cfg.get_value("perfil", "emblema", 0)), 0, EMBLEMAS.size() - 1)
+		tutorial_feito = bool(cfg.get_value("perfil", "tutorial_feito", false))
 
 
 static func salvar() -> void:
@@ -57,6 +59,7 @@ static func salvar() -> void:
 	cfg.set_value("perfil", "cor", cor_i)
 	cfg.set_value("perfil", "fundo", fundo_i)
 	cfg.set_value("perfil", "emblema", emblema_i)
+	cfg.set_value("perfil", "tutorial_feito", tutorial_feito)
 	cfg.save("user://perfil.cfg")
 
 

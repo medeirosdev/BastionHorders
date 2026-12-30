@@ -495,25 +495,32 @@ func _montar_interface() -> void:
 	pv.add_child(_aviso)
 
 	var acoes := HBoxContainer.new()
-	acoes.add_theme_constant_override("separation", 14)
+	acoes.add_theme_constant_override("separation", 10)
 	_comecar = _botao("COMEÇAR BATALHA", _comecar_partida)
-	_comecar.custom_minimum_size = Vector2(420, 62)
-	_comecar.add_theme_font_size_override("font_size", 24)
+	_comecar.custom_minimum_size = Vector2(310, 62)
+	_comecar.add_theme_font_size_override("font_size", 22)
 	_comecar.add_theme_stylebox_override("normal", _caixa(Color("#7a5a24"), OURO, 1, 8, 10))
 	_comecar.add_theme_stylebox_override("hover", _caixa(Color("#9a7430"), Color("#ffe2a0"), 2, 8, 14))
 	_comecar.add_theme_stylebox_override("pressed", _caixa(Color("#5a4018"), OURO, 2, 8, 6))
 	_comecar.add_theme_color_override("font_color", Color("#fff4dc"))
 	_comecar.add_theme_color_override("font_hover_color", Color.WHITE)
 	acoes.add_child(_comecar)
+	var btut := _botao("Tutorial" + (" ✓" if Perfil.tutorial_feito else ""), _comecar_tutorial)
+	btut.custom_minimum_size = Vector2(134, 62)
+	btut.tooltip_text = "Aprenda a evoluir a base, montar defesas, usar muralhas e repelir ataques"
+	if not Perfil.tutorial_feito:
+		btut.add_theme_stylebox_override("normal", _caixa(Color(0.11, 0.14, 0.19, 0.94), OURO, 1, 8, 6))
+		btut.add_theme_color_override("font_color", Color("#ffe8b0"))
+	acoes.add_child(btut)
 	var bperfil := _botao("Perfil", _abrir_perfil)
-	bperfil.custom_minimum_size = Vector2(130, 62)
+	bperfil.custom_minimum_size = Vector2(104, 62)
 	bperfil.tooltip_text = "Seu nome, sua cor e seu estandarte"
 	acoes.add_child(bperfil)
 	var bconq := _botao("Conquistas", _abrir_conquistas)
-	bconq.custom_minimum_size = Vector2(150, 62)
+	bconq.custom_minimum_size = Vector2(134, 62)
 	acoes.add_child(bconq)
 	var sair := _botao("Sair", get_tree().quit)
-	sair.custom_minimum_size = Vector2(100, 62)
+	sair.custom_minimum_size = Vector2(88, 62)
 	acoes.add_child(sair)
 	pv.add_child(_espaco(2))
 	pv.add_child(acoes)
@@ -993,6 +1000,34 @@ func _refazer_mantendo_foco() -> void:
 			var linha := cartao.get_child(0).get_child(0)
 			if col < linha.get_child_count():
 				(linha.get_child(col) as Control).grab_focus()
+
+
+func _comecar_tutorial() -> void:
+	if _lobby:
+		_lobby.cancelar()
+	var disp := -1
+	for s: Dictionary in _slots:
+		if s["tipo"] == "humano":
+			disp = s["dispositivo"]
+			break
+	var slot_j := {"tipo": "humano", "dispositivo": disp, "faccao": "humanos", "dificuldade": 1}
+	if disp == -1:
+		slot_j["perfil"] = Perfil.dados()
+	Partida.config = {
+		"modo": "tutorial",
+		"semente": Tutorial.SEMENTE_TUTORIAL,
+		"mapa": "vale",
+		"tamanho": "normal",
+		"qualidade": _qualidade,
+		"slots": [
+			slot_j,
+			{"tipo": "ia", "dispositivo": -2, "faccao": "goblins", "dificuldade": 0},
+		],
+	}
+	var tw := create_tween()
+	tw.tween_property(_cortina, "color:a", 1.0, 0.45)
+	await tw.finished
+	get_tree().change_scene_to_file(CENA_PARTIDA)
 
 
 func _comecar_partida() -> void:

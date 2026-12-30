@@ -133,6 +133,8 @@ static func criar_pausa(partida: Partida) -> Control:
 
 
 static func criar(partida: Partida, time_vencedor: int) -> Control:
+	if partida.tutorial != null:
+		return _criar_tutorial(partida, time_vencedor == 0)
 	var raiz := _fundo(partida)
 	var v := _caixa(raiz)
 	var cor := Color.WHITE
@@ -239,6 +241,54 @@ static func criar(partida: Partida, time_vencedor: int) -> Control:
 	bot.add_child(botao("Voltar ao menu", partida.voltar_ao_menu))
 	v.add_child(bot)
 	b.call_deferred("grab_focus")
+	return raiz
+
+
+static func _criar_tutorial(partida: Partida, venceu: bool) -> Control:
+	var raiz := _fundo(partida)
+	var v := _caixa(raiz)
+	if venceu:
+		_titulo(v, "Tutorial Concluído!", Color("#ffd870"))
+		_sub(v, "Você concluiu o treinamento em %s e está pronto para a batalha." % _tempo(partida.tempo))
+		var resumo := VBoxContainer.new()
+		resumo.add_theme_constant_override("separation", 6)
+		var pontos := [
+			["Controle de Tropas e Atalhos", "Clique esq. seleciona 1, arrastar seleciona vários, card 'Todas' (Q) pega o exército, R ataca-movendo, K muda formação e Ctrl+1 cria grupos."],
+			["Economia, Canos e Demolição", "Use Depósito + Extrator + Canos de Ouro para renda automática, e Delete / Demolir para remover construções mal posicionadas."],
+			["Muralhas, Torres e Guarnição", "Feche gargalos naturais com Muralha + Portão, erga Torres atrás do muro com Arqueiros guarnecidos e use Estacas na entrada."],
+			["Evolução e Defesa", "Proteja a Ferraria na retaguarda, evolua defesas no lugar (U/I), reaja aos alertas (Espaço) e foque unidades de cerco."],
+		]
+		for pt in pontos:
+			resumo.add_child(_selo(pt[0], pt[1], true))
+		v.add_child(resumo)
+		var bot := HBoxContainer.new()
+		bot.add_theme_constant_override("separation", 12)
+		bot.alignment = BoxContainer.ALIGNMENT_CENTER
+		var bj := botao("Jogar 1 contra 1", func() -> void:
+			Partida.config = {
+				"modo": "1v1", "regra": "conquista", "semente": randi() % 100000,
+				"mapa": "vale", "tamanho": "normal", "qualidade": partida.qualidade,
+				"slots": [
+					{"tipo": "humano", "dispositivo": -1, "faccao": "humanos", "perfil": Perfil.dados()},
+					{"tipo": "ia", "dispositivo": -2, "faccao": "goblins", "dificuldade": 0},
+				],
+			}
+			partida.reiniciar())
+		bot.add_child(bj)
+		bot.add_child(botao("Voltar ao menu", partida.voltar_ao_menu))
+		v.add_child(bot)
+		bj.call_deferred("grab_focus")
+	else:
+		_titulo(v, "Sua Fortaleza caiu", Color("#ff8a8a"))
+		_sub(v, "Mantenha tropas na entrada, torres atrás da muralha e foque os bombardeiros.")
+		var bot2 := HBoxContainer.new()
+		bot2.add_theme_constant_override("separation", 12)
+		bot2.alignment = BoxContainer.ALIGNMENT_CENTER
+		var br := botao("Tentar novamente", partida.reiniciar)
+		bot2.add_child(br)
+		bot2.add_child(botao("Voltar ao menu", partida.voltar_ao_menu))
+		v.add_child(bot2)
+		br.call_deferred("grab_focus")
 	return raiz
 
 
