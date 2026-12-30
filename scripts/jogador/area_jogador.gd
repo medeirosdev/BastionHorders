@@ -325,7 +325,8 @@ func chao(p: Vector2) -> Vector3:
 
 func _na_vista(p: Vector2) -> bool:
 	return Rect2(Vector2.ZERO, size).has_point(p) and not _r.get("lateral", Rect2()).has_point(p) \
-		and not _r.get("tropas_area", Rect2()).has_point(p)
+		and not _r.get("tropas_area", Rect2()).has_point(p) \
+		and not _r.get("tut_card", Rect2()).has_point(p)
 
 
 # --- Ciclo -------------------------------------------------------------------------
@@ -681,6 +682,15 @@ func _primario_pressionado(p: Vector2, shift: bool, duplo: bool) -> void:
 	if _r.get("ociosos", Rect2()).has_point(p):
 		_selecionar_coletores_parados()
 		return
+	if partida.tutorial != null and not partida.terminou:
+		if _r.get("tut_ir", Rect2()).has_point(p):
+			partida.tutorial.ir_ao_alvo()
+			return
+		if _r.get("tut_pular", Rect2()).has_point(p):
+			partida.tutorial.pular_passo()
+			return
+		if _r.get("tut_card", Rect2()).has_point(p):
+			return
 	if _r.get("tropas_area", Rect2()).has_point(p):
 		_clique_tropas(p, shift, duplo)
 		return
@@ -722,6 +732,8 @@ func _primario_pressionado(p: Vector2, shift: bool, duplo: bool) -> void:
 					avisar(erro)
 				else:
 					_grade_chave = ""  # a grade se refaz com o prédio novo
+					if partida.tutorial != null:
+						_cancelar_modo()
 			return
 		"atacar":
 			comando(p, true)
@@ -749,6 +761,10 @@ func _primario_solto(p: Vector2, shift: bool) -> void:
 			avisar(erro_l)
 		_limpar_linha()
 		_grade_chave = ""
+		if partida.tutorial != null and ((tipo_construcao == "palicada" and partida.tutorial._muralhas_nos_lotes() >= 6) \
+				or (tipo_construcao == "estacas" and partida.tutorial._estacas_nos_lotes() >= 3) \
+				or (tipo_construcao == "cano" and partida.tutorial._canos_nos_lotes(false) >= 3)):
+			_cancelar_modo()
 		return
 	if not _caixa_ativa:
 		return
@@ -1314,7 +1330,10 @@ func _limpar_linha() -> void:
 
 func _celula_construcao(g: Vector3) -> Vector2i:
 	var tam: Vector2i = Dados.ESTRUTURAS[tipo_construcao]["tam"]
-	return Vector2i(roundi(g.x - tam.x * 0.5), roundi(g.z - tam.y * 0.5))
+	var c := Vector2i(roundi(g.x - tam.x * 0.5), roundi(g.z - tam.y * 0.5))
+	if partida.tutorial != null and not _linha_ativa:
+		c = partida.tutorial.ajustar_celula_construcao(tipo_construcao, g, c)
+	return c
 
 
 func _atualizar_fantasma() -> void:
@@ -1384,7 +1403,7 @@ func _minimapa_ir(p: Vector2) -> void:
 ## Pinta as células em volta do cursor: verde onde dá para construir, vermelho
 ## onde está ocupado (só dentro do alcance da base; some suave nas bordas).
 func _atualizar_grade() -> void:
-	if modo != "construir" or not _na_vista(cursor):
+	if partida.tutorial != null or modo != "construir" or not _na_vista(cursor):
 		if _grade:
 			_grade.visible = false
 		return
@@ -1675,6 +1694,12 @@ func _desenhar_hud() -> void:
 
 	_desenhar_painel()
 	_desenhar_tropas()
+	if partida.tutorial != null and not partida.terminou:
+		_desenhar_tutorial()
+	else:
+		_r["tut_card"] = Rect2()
+		_r["tut_ir"] = Rect2()
+		_r["tut_pular"] = Rect2()
 	_desenhar_mensagens()
 
 	# caixa de seleção
@@ -2356,14 +2381,19 @@ func _clique_tropas(p: Vector2, shift: bool, duplo: bool) -> void:
 
 func _desenhar_mensagens() -> void:
 	var s := escala
-	var largura: float = _r.get("lateral", Rect2(size, Vector2.ZERO)).position.x if jogador else size.x
+	var x_ini := 0.0
+	var r_tut: Rect2 = _r.get("tut_card", Rect2())
+	if r_tut.size.x > 0.0:
+		x_ini = r_tut.end.x + 8.0 * s
+	var x_fim: float = _r.get("lateral", Rect2(size, Vector2.ZERO)).position.x if jogador else size.x
+	var largura := maxf(200.0 * s, x_fim - x_ini)
 	var y := 78.0 * s
 	for m in mensagens:
 		var a := clampf(m["t"], 0.0, 1.0)
 		var cor: Color = m["cor"]
 		var txt: String = m["texto"]
 		var larg := _f_forte.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(15 * s)).x + 36 * s
-		var r := Rect2(Vector2((largura - larg) * 0.5, y - 20 * s), Vector2(larg, 30 * s))
+		var r := Rect2(Vector2(x_ini + (largura - larg) * 0.5, y - 20 * s), Vector2(larg, 30 * s))
 		camada.draw_style_box(_estilo("msg", Color(0.03, 0.035, 0.05, 0.82), Color(cor, 0.55), 1, 15), r)
 		cor.a = a
 		camada.modulate.a = 1.0
@@ -2387,3 +2417,132 @@ func _desenhar_moldura_camera(mm: Rect2) -> void:
 func _tempo_txt() -> String:
 	var t := int(partida.tempo)
 	return "%02d:%02d" % [t / 60, t % 60]
+
+
+# --- Tutorial HUD -------------------------------------------------------------------------------
+
+func _desenhar_tutorial() -> void:
+	var est: Dictionary = partida.tutorial.estado_hud()
+	_desenhar_destaque_tutorial(est.get("destaque", {}))
+	var s := escala
+	var larg := minf(395.0 * s, (_r["lateral"] as Rect2).position.x - 24.0 * s)
+	var pad := 14.0 * s
+	var inner := larg - pad * 2.0
+	var tam_txt := int(12.5 * s)
+	var tam_chk := int(12.0 * s)
+
+	var desc: String = est["desc"]
+	var cuidado: String = est["cuidado"]
+	var itens: Array = est["itens"]
+
+	var alt_desc := _f_normal.get_multiline_string_size(desc, HORIZONTAL_ALIGNMENT_LEFT, inner, tam_txt).y
+	var alt_cuid := _f_normal.get_multiline_string_size(cuidado, HORIZONTAL_ALIGNMENT_LEFT, inner - 16.0 * s, tam_chk).y + 14.0 * s
+	var alt_itens := 0.0
+	for it: Dictionary in itens:
+		var h := _f_forte.get_multiline_string_size(it["txt"], HORIZONTAL_ALIGNMENT_LEFT, inner - 22.0 * s, tam_chk).y
+		alt_itens += maxf(18.0 * s, h) + 6.0 * s
+
+	var alt_total := pad + 20.0 * s + 6.0 * s + 26.0 * s + 6.0 * s + alt_desc + 10.0 * s + alt_cuid + 10.0 * s + alt_itens + 36.0 * s + pad
+	var y0: float = (_r["topo"] as Rect2).end.y + (42.0 * s if not _r.get("grupos", {}).is_empty() else 12.0 * s)
+	var card := Rect2(12.0 * s, y0, larg, alt_total)
+	_r["tut_card"] = card
+
+	_caixa(card, "tut_card", Color(0.04, 0.052, 0.075, 0.94), OURO, 2, 10, 14)
+
+	var x := card.position.x + pad
+	var y := card.position.y + pad
+
+	# Cabeçalho e barra de progresso
+	var passo_n: int = est["passo"]
+	var total_n: int = est["total"]
+	_texto(Vector2(x, y + 12.0 * s), "TUTORIAL  ·  PASSO %d DE %d" % [passo_n, total_n], 11, OURO, _f_forte)
+	var r_prog := Rect2(x, y + 18.0 * s, inner, 4.0 * s)
+	_barra(r_prog, float(passo_n) / float(total_n), OURO)
+	y += 28.0 * s
+
+	# Título
+	_texto(Vector2(x, y + 18.0 * s), est["titulo"], 20, Color("#fff2d0"), _f_titulo, inner)
+	y += 28.0 * s
+
+	# Descrição
+	camada.draw_multiline_string(_f_normal, Vector2(x, y + tam_txt), desc, HORIZONTAL_ALIGNMENT_LEFT, inner, tam_txt, -1, Color("#d8dde6"))
+	y += alt_desc + 10.0 * s
+
+	# Caixa de Cuidado
+	var r_cuid := Rect2(x, y, inner, alt_cuid)
+	_caixa(r_cuid, "tut_cuid", Color(0.18, 0.11, 0.04, 0.92), Color("#e9a84a", 0.75), 1, 6)
+	camada.draw_multiline_string(_f_normal, Vector2(x + 8.0 * s, y + 7.0 * s + tam_chk), cuidado, HORIZONTAL_ALIGNMENT_LEFT, inner - 16.0 * s, tam_chk, -1, Color("#ffe2a8"))
+	y += alt_cuid + 10.0 * s
+
+	# Checklist
+	for it: Dictionary in itens:
+		var ok: bool = it["ok"]
+		var h := _f_forte.get_multiline_string_size(it["txt"], HORIZONTAL_ALIGNMENT_LEFT, inner - 22.0 * s, tam_chk).y
+		var cy := y + 8.0 * s
+		if ok:
+			camada.draw_circle(Vector2(x + 7.0 * s, cy), 6.5 * s, Color("#3f9a4a"))
+			_texto(Vector2(x + 2.0 * s, cy + 4.5 * s), "✓", 11, Color.WHITE, _f_forte, 11.0 * s, HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			camada.draw_arc(Vector2(x + 7.0 * s, cy), 6.0 * s, 0, TAU, 16, OURO, 1.5 * s)
+		camada.draw_multiline_string(_f_forte, Vector2(x + 20.0 * s, y + tam_chk), it["txt"], HORIZONTAL_ALIGNMENT_LEFT, inner - 22.0 * s, tam_chk, -1,
+			Color("#9fe8a8") if ok else TINTA)
+		y += maxf(18.0 * s, h) + 6.0 * s
+
+	# Botões do rodapé
+	y = card.end.y - pad - 28.0 * s
+	var tem_alvo: bool = est.get("tem_alvo", false)
+	var bw := (inner - 8.0 * s) * 0.5
+	if tem_alvo:
+		var r_ir := Rect2(x, y, bw, 28.0 * s)
+		_r["tut_ir"] = r_ir
+		var sob_ir := r_ir.has_point(cursor)
+		_caixa(r_ir, "tut_ir_%s" % sob_ir, Color(0.14, 0.17, 0.22, 0.95) if sob_ir else Color(0.09, 0.11, 0.15, 0.95), OURO if sob_ir else Color(OURO_ESCURO, 0.8), 1, 6)
+		_texto(Vector2(r_ir.position.x, r_ir.position.y + 19.0 * s), "Ir ao alvo", 12, Color("#ffe8b0") if sob_ir else TINTA, _f_forte, r_ir.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		_r["tut_ir"] = Rect2()
+
+	var r_pular := Rect2(x + (bw + 8.0 * s if tem_alvo else 0.0), y, bw if tem_alvo else inner, 28.0 * s)
+	_r["tut_pular"] = r_pular
+	var sob_p := r_pular.has_point(cursor)
+	_caixa(r_pular, "tut_pular_%s" % sob_p, Color(0.14, 0.15, 0.19, 0.95) if sob_p else Color(0.08, 0.09, 0.12, 0.9), OURO if sob_p else Color(1, 1, 1, 0.16), 1, 6)
+	_texto(Vector2(r_pular.position.x, r_pular.position.y + 19.0 * s), "Pular passo", 12, Color.WHITE if sob_p else TINTA_FRACA, _f_forte, r_pular.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _desenhar_destaque_tutorial(d: Dictionary) -> void:
+	if d.is_empty():
+		return
+	var r := Rect2()
+	if d.has("aba"):
+		var alvo_aba: int = d["aba"]
+		if aba != alvo_aba:
+			var abas: Array = _r.get("abas", [])
+			if alvo_aba >= 0 and alvo_aba < abas.size():
+				r = abas[alvo_aba]
+		elif d.has("item"):
+			var idx := _itens().find(String(d["item"]))
+			var rects: Array = _r.get("itens", [])
+			if idx >= 0 and idx < rects.size():
+				r = rects[idx]
+	elif d.get("poder", false):
+		r = _r.get("poder", Rect2())
+	elif d.get("card_todas", false):
+		var cards_t: Array = _r.get("tropas", [])
+		if not cards_t.is_empty():
+			r = cards_t[0].get("rect", Rect2())
+	elif d.get("tropas", false):
+		r = _r.get("tropas_area", Rect2())
+	elif d.get("acao_demolir", false):
+		var acoes_d: Array = _r.get("acoes", [])
+		if not acoes_d.is_empty():
+			r = acoes_d[acoes_d.size() - 1]
+	elif d.has("acao"):
+		var acoes: Array = _r.get("acoes", [])
+		var ia: int = d["acao"]
+		if ia >= 0 and ia < acoes.size():
+			r = acoes[ia]
+	if r.size.x <= 1.0 or r.size.y <= 1.0:
+		return
+	var pulso := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+	var borda := r.grow((2.0 + 3.0 * pulso) * escala)
+	camada.draw_rect(borda, Color(1.0, 0.85, 0.35, 0.45 + 0.55 * pulso), false, 3.0 * escala)
+	camada.draw_rect(r, Color(1.0, 0.88, 0.45, 0.08 + 0.1 * pulso))

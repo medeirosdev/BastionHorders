@@ -100,7 +100,7 @@ func desembarque(j: Jogador) -> void:
 
 ## Desbloqueia uma conquista para o jogador humano desta máquina.
 func marcar(j: Jogador, id: String) -> void:
-	if j == null or not j.humano:
+	if j == null or not j.humano or partida.tutorial != null:
 		return
 	if partida.rede and j.idx != partida.rede.local_idx:
 		return
@@ -112,7 +112,7 @@ func marcar(j: Jogador, id: String) -> void:
 
 ## Fim de jogo: conquistas de vitória para os humanos do time vencedor.
 func fim(time_vencedor: int) -> void:
-	if partida.sobrevivencia:
+	if partida.sobrevivencia or partida.tutorial != null:
 		return
 	for j in partida.jogadores:
 		if j.time != time_vencedor or not j.humano:

@@ -54,6 +54,7 @@ var eventos: Eventos             # null com --sem_eventos
 var sobrevivencia: Sobrevivencia # só nos modos contra a horda
 var invasao: Sobrevivencia      # Guerra com Hordas: a horda sem dono numa partida entre jogadores
 var regras: Regras              # regra de vitória das partidas entre jogadores
+var tutorial: Tutorial          # só no modo tutorial guiado
 var ias: Array = []
 var tempo := 0.0
 var pausado := false
@@ -82,8 +83,11 @@ func _ready() -> void:
 			{"tipo": "ia", "faccao": "goblins", "dificuldade": 1}]}
 	dois_contra_dois = config.get("modo", "1v1") == "2v2"
 	var modo_sobrevivencia: bool = config.get("modo", "1v1") == "sobrevivencia"
+	var modo_tutorial: bool = config.get("modo", "1v1") == "tutorial"
 	var regra: String = config.get("regra", "ondas" if modo_sobrevivencia else "conquista")
 	var semente: int = config.get("semente", 0)
+	if modo_tutorial and semente == 0:
+		semente = Tutorial.SEMENTE_TUTORIAL
 	if semente == 0:
 		semente = randi() % 999999 + 1
 	world3d = World3D.new()
@@ -109,7 +113,7 @@ func _ready() -> void:
 	_ajustar_cores()
 	if modo_sobrevivencia:
 		sobrevivencia = Sobrevivencia.new(self, regra if Regras.PVE.has(regra) else "ondas")
-	else:
+	elif not modo_tutorial:
 		regras = Regras.new(self, regra)
 		if regras.regra == "caos":
 			invasao = Sobrevivencia.new(self, "caos")
@@ -126,17 +130,17 @@ func _ready() -> void:
 		_base_inicial(j)
 	if regras:
 		regras.iniciar()
-	if not OS.get_cmdline_user_args().has("--sem_neutros") and sobrevivencia == null:
+	if not OS.get_cmdline_user_args().has("--sem_neutros") and sobrevivencia == null and not modo_tutorial:
 		_criar_acampamentos()
 		if not OS.get_cmdline_user_args().has("--sem_fauna"):
 			fauna = Fauna.new(self)
 	estatisticas = Estatisticas.new(self)
-	if not OS.get_cmdline_user_args().has("--sem_eventos"):
+	if not OS.get_cmdline_user_args().has("--sem_eventos") and not modo_tutorial:
 		eventos = Eventos.new(self)
 	if mapa.tipo == "vulcao":
 		vulcao = Vulcao.new(self)
 	for j in jogadores:
-		var com_ia := not j.humano
+		var com_ia := not j.humano and not modo_tutorial
 		if rede:
 			# em rede cada máquina só controla o próprio jogador (--rede_ia: a IA joga por ele, para testes)
 			com_ia = j.idx == rede.local_idx and bool(cfg_rede.get("ia", false))
@@ -151,6 +155,8 @@ func _ready() -> void:
 			nevoa = null
 	for a: AreaJogador in areas:
 		a.iniciar()
+	if modo_tutorial:
+		tutorial = Tutorial.new(self)
 	_teste_hud()
 	Som.musica(true)
 
@@ -179,6 +185,11 @@ func _teste_hud() -> void:
 				a._selecionar_exercito(false)
 			"pausar":
 				get_tree().create_timer(1.5, true).timeout.connect(alternar_pausa)
+			"tut_passo":
+				if tutorial:
+					var alvo_p := int(kv[1])
+					while tutorial.passo < alvo_p and not tutorial.concluido:
+						tutorial.pular_passo()
 			"cenario":
 				_cenario(a, kv[1])
 
@@ -554,7 +565,19 @@ func _aplicar_argumentos() -> void:
 		return
 	var n := 4 if args.has("2v2") else 2
 	var fac: Array = args.get("faccoes", "humanos,goblins,magicos,corrompidos").split(",")
-	if args.has("auto") or args.has("humanos"):
+	if args.has("tutorial"):
+		config = {
+			"modo": "tutorial",
+			"semente": int(args.get("semente", str(Tutorial.SEMENTE_TUTORIAL))),
+			"mapa": "vale",
+			"tamanho": "normal",
+			"qualidade": args.get("qualidade", "media"),
+			"slots": [
+				{"tipo": "humano", "dispositivo": -1, "faccao": "humanos"},
+				{"tipo": "ia", "faccao": "goblins", "dificuldade": 0},
+			],
+		}
+	elif args.has("auto") or args.has("humanos"):
 		var humanos := int(args.get("humanos", "0"))
 		var slots: Array = []
 		for i in n:
@@ -669,6 +692,8 @@ func _montar_mundo(semente: int) -> void:
 		tipo_mapa = Mapa.ORDEM_TIPOS[absi(semente) % Mapa.ORDEM_TIPOS.size()]
 	var t0 := Time.get_ticks_msec()
 	mapa.gerar(semente, jogadores.size(), dois_contra_dois or sobrevivencia != null, tipo_mapa, config.get("tamanho", "grande"))
+	if config.get("modo", "") == "tutorial":
+		Tutorial.preparar_mapa(mapa)
 	if sobrevivencia:
 		# os dois defensores ficam no sul; a horda vem das clareiras do norte
 		var b1 := mapa.bases[1]
@@ -1116,6 +1141,10 @@ func motivo_nao_construir(j: Jogador, t: String, celula: Vector2i) -> String:
 	var inf: Dictionary = Dados.ESTRUTURAS[t]
 	if not j.requisito_ok(t):
 		return "Requer %s" % Dados.nome(Dados.requisito(t), j.faccao)
+	if tutorial and j == tutorial.jogador:
+		var mot_tut := tutorial.motivo_nao_construir(t, celula)
+		if mot_tut != "":
+			return mot_tut
 	if inf.get("sobre_agua", false):
 		if not mapa.cabe_ponte(celula):
 			return "Precisa de água com chão dos dois lados"
@@ -1382,6 +1411,10 @@ static func reembolso_demolir(e: Estrutura) -> int:
 func demolir(e: Estrutura) -> String:
 	if not e.vivo:
 		return ""
+	if tutorial and e.jogador == tutorial.jogador:
+		var mot_d := tutorial.motivo_nao_demolir(e)
+		if mot_d != "":
+			return mot_d
 	if e.tipo == "fortaleza" and e.jogador.contar("fortaleza") <= 1:
 		return "Não dá para derrubar a última Fortaleza"
 	var volta := reembolso_demolir(e)
@@ -1448,6 +1481,8 @@ func _minhas(j: Jogador, lista: Array, tipo_classe: String = "") -> Array:
 func executar_comando(j: Jogador, c: Array) -> String:
 	if c.is_empty() or j.eliminado:
 		return ""
+	if tutorial and j == tutorial.jogador:
+		tutorial.registrar_comando(c)
 	match String(c[0]):
 		"mover":  # [nids, pos, atacar_mover] em formação
 			formacao_mover(_minhas(j, c[1], "u"), c[2], bool(c[3]))
@@ -1793,6 +1828,8 @@ func _processo(delta: float) -> void:
 		invasao.processar(delta)
 	if regras:
 		regras.processar(delta)
+	if tutorial:
+		tutorial.processar(delta)
 	if ambiente:
 		ambiente.processar(delta)
 	for j in jogadores:
@@ -2038,6 +2075,18 @@ func _checar_acampamentos(quem: Jogador) -> void:
 
 func _checar_eliminacoes() -> void:
 	if terminou:
+		return
+	if tutorial:
+		var j0 := jogadores[0]
+		if not j0.eliminado:
+			var tem_p := false
+			for e: Estrutura in j0.estruturas:
+				if e.vivo and e.info["categoria"] != "barreira":
+					tem_p = true
+					break
+			if not tem_p:
+				j0.eliminado = true
+				_fim_de_jogo(1)
 		return
 	for j in jogadores:
 		if j.eliminado:
