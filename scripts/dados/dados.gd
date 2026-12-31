@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Distâncias em células (1 célula = 1 m). Tempos em segundos.
 
-const POP_MAXIMA := 100
+const POP_MAXIMA := 400
 const OURO_INICIAL := 500
 const REEMBOLSO_DEMOLIR := 0.2  # demolir devolve 20% do custo
 const FATOR_OURO_MINAS := 2
